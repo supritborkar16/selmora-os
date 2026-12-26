@@ -1,0 +1,7 @@
+#!/bin/sh
+# A normal browser window for signing in. Its cookies are kept in the locked area too.
+case $1 in https://*|http://localhost:*|http://127.0.0.1:*) ;; *) exit 1 ;; esac
+P=$XDG_RUNTIME_DIR/private; mountpoint -q "$P" || exit 1
+[ -e /dev/dri/renderD128 ] || export LIBGL_ALWAYS_SOFTWARE=1
+WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} setsid -f /usr/bin/chromium --ozone-platform=wayland --user-data-dir="$P/browser" --start-maximized \
+  --force-dark-mode --no-first-run --password-store=basic --hide-crash-restore-bubble "$1" >/dev/null 2>&1

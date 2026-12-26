@@ -1,0 +1,13 @@
+#!/bin/sh
+# Tells the PC running the virtual machine how the start went.
+P=/dev/virtio-ports/usbkit.test
+for i in $(seq 100); do curl -s -o /dev/null http://127.0.0.1:9222/json && break; sleep .3; done
+{ echo "desktop up at $(cut -d' ' -f1 /proc/uptime)s after the kernel started"
+  for i in $(seq 20); do curl -s -m 3 -o /dev/null https://deb.debian.org/ && break; sleep 1; done
+  echo "network: $(curl -s -m 8 -o /dev/null -w '%{http_code}' https://deb.debian.org/) at $(cut -d' ' -f1 /proc/uptime)s"
+  systemd-analyze; systemd-analyze blame | head -8; echo "failed: $(systemctl --failed --no-legend)"
+  findmnt -no SOURCE,TARGET /home/kit; free -m | sed -n 2p; date
+  for f in 'Segoe UI' 'Segoe UI Black' 'Bahnschrift' 'Bahnschrift SemiBold Condensed' 'Cascadia Mono' Consolas Georgia 'Sitka Display' Impact 'Segoe Print' 'Ink Free' Gabriola; do echo "$f -> $(fc-match "$f")"; done
+  echo "gaps while starting:"; { dmesg; journalctl -b _TRANSPORT=stdout _TRANSPORT=syslog _TRANSPORT=journal -o short-monotonic --no-pager; } | awk -F"[][]" "{t=\$2+0; if(t-p>.3)print p, \"->\", t, substr(\$0,1,150); p=t}" | head -45
+  journalctl -b -p err --no-pager -q | tail -20; echo END; } > $P 2>&1
+exec systemd-socket-activate -l 9223 /usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:9222

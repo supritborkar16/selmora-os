@@ -1,0 +1,274 @@
+#!/usr/bin/python3
+"""The part behind the desktop: a real shell, your files, system numbers, shut down.
+
+It listens only inside this computer, and answers only the desktop page: that page
+gets a secret key when it starts, and every request has to come with it.
+"""
+import socket, os
+HOST, PORT = '127.0.0.1', 7070
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((HOST, PORT)); s.listen(64)
+open(os.environ['XDG_RUNTIME_DIR'] + '/usbkit.ready', 'w').close()   # the browser may start now
+
+import asyncio, fcntl, hmac, json, pty, shutil, signal, struct, termios, time
+from pathlib import Path
+from urllib.parse import quote, unquote
+from aiohttp import web, WSMsgType
+
+KEY = os.environ.pop('USBKIT_KEY')
+SELF = f'http://{HOST}:{PORT}'
+HOME = Path.home()
+TRASH = HOME / '.local/share/Trash'
+WEB = Path('/opt/usbkit')
+VAULT = HOME / '.vault'                                    # what is on the stick: scrambled
+OPEN = Path(os.environ['XDG_RUNTIME_DIR']) / 'private'    # what it looks like unlocked: only while the PC is on
+
+
+@web.middleware
+async def guard(req, handler):
+    if req.host != f'{HOST}:{PORT}':
+        raise web.HTTPForbidden()
+    # First visit: swap the key in the address for a cookie no script can read.
+    if req.path == '/' and hmac.compare_digest(req.query.get('k', ''), KEY):
+        r = web.HTTPFound('/')
+        r.set_cookie('kit', KEY, httponly=True, samesite='Strict')
+        raise r
+    if not hmac.compare_digest(req.cookies.get('kit', ''), KEY):
+        raise web.HTTPForbidden()
+    if (req.method != 'GET' or req.path == '/api/term') and req.headers.get('Origin') != SELF:
+        raise web.HTTPForbidden()
+    try:
+        r = await handler(req)
+    except (OSError, ValueError, KeyError) as e:
+        return web.json_response({'error': getattr(e, 'strerror', None) or str(e)}, status=400)
+    if not r.prepared:
+        r.headers.setdefault('Cache-Control', 'no-cache')
+        r.headers['X-Content-Type-Options'] = 'nosniff'
+    return r
+
+
+def place(p):
+    """A path inside the home folder. Anything that leads out of it is refused."""
+    p = HOME / p.lstrip('/')
+    full = p.parent.resolve() / p.name if p != HOME else HOME
+    if '..' in p.parts or not (full == HOME or HOME in full.parents):
+        raise ValueError('That is outside your folder.')
+    return full
+
+
+def name(n):
+    n = n.strip()
+    if not n or '/' in n or n in ('.', '..') or len(n.encode()) > 250:
+        raise ValueError('That name cannot be used.')
+    return n
+
+
+def free(p):
+    """The same name, or 'name 2' if it is taken."""
+    q, i = p, 2
+    while os.path.lexists(q):
+        q = p.with_name(f'{p.stem} {i}{p.suffix}'); i += 1
+    return q
+
+
+async def ls(req):
+    if 'trash' in req.query:
+        out = []
+        for f in (TRASH / 'info').glob('*.trashinfo'):
+            d = dict(x.split('=', 1) for x in f.read_text().splitlines() if '=' in x)
+            t = TRASH / 'files' / f.name[:-10]
+            if os.path.lexists(t):
+                out.append({'n': t.name, 'dir': t.is_dir(), 'size': t.lstat().st_size, 'from': unquote(d.get('Path', ''))})
+        return web.json_response({'items': sorted(out, key=lambda x: x['n'].lower())})
+    p = place(req.query.get('p', ''))
+    if not p.resolve().is_relative_to(HOME):
+        raise ValueError('That is outside your folder.')
+    out = []
+    for e in os.scandir(p):
+        if e.name.startswith('.') and 'all' not in req.query:
+            continue
+        st = e.stat(follow_symlinks=False)
+        out.append({'n': e.name, 'dir': e.is_dir(), 'size': st.st_size, 't': st.st_mtime})
+    out.sort(key=lambda x: (not x['dir'], x['n'].lower()))
+    return web.json_response({'items': out[:5000]})
+
+
+async def raw(req):
+    p = place(req.query['p']).resolve()
+    if not p.is_relative_to(HOME) or not p.is_file():
+        raise ValueError('That file cannot be opened.')
+    # "sandbox": a web page saved in your files must not be able to act as the desktop.
+    return web.FileResponse(p, headers={'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'"})
+
+
+async def do(req):
+    d = await req.json(); op = d['op']
+    if op == 'empty':
+        for x in ('files', 'info'):
+            if (TRASH / x).is_dir():
+                await asyncio.to_thread(shutil.rmtree, TRASH / x)
+        return web.json_response({})
+    if op == 'restore':
+        n = name(d['p']); info = TRASH / 'info' / (n + '.trashinfo')
+        src = next(unquote(x[5:]) for x in info.read_text().splitlines() if x.startswith('Path='))
+        to = free(place(os.path.relpath(src, HOME)))
+        to.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(TRASH / 'files' / n, to); info.unlink()
+        return web.json_response({'n': to.name})
+    p = place(d['p'])
+    if op == 'mkdir':
+        p = free(p / name(d['n'])); p.mkdir()
+    elif op == 'new':
+        p = free(p / name(d['n'])); p.touch(exist_ok=False)
+    elif p == HOME:
+        raise ValueError('Your home folder has to stay.')
+    elif op == 'rename':
+        to = p.with_name(name(d['n']))
+        if to != p and os.path.lexists(to):
+            raise ValueError('There is already something with that name.')
+        p.rename(to); p = to
+    elif op == 'write':
+        # Write beside it and swap, so pulling the stick mid-save cannot leave half a file.
+        real = p.resolve()
+        if not real.is_relative_to(HOME):
+            raise ValueError('That is outside your folder.')
+        t = real.with_name('.' + real.name + '.saving')
+        with open(t, 'w', newline='') as f:
+            f.write(d['text']); f.flush(); os.fsync(f.fileno())
+        shutil.copymode(real, t); os.replace(t, real)
+    elif op == 'trash':
+        for x in ('files', 'info'):
+            (TRASH / x).mkdir(parents=True, exist_ok=True)
+        to = free(TRASH / 'files' / p.name)
+        info = TRASH / 'info' / (to.name + '.trashinfo')
+        info.write_text(f'[Trash Info]\nPath={quote(str(p))}\nDeletionDate={time.strftime("%Y-%m-%dT%H:%M:%S")}\n')
+        os.rename(p, to)
+    else:
+        raise ValueError('Unknown action.')
+    return web.json_response({'n': p.name})
+
+
+last = [0, 0]
+def read(p, d=None):
+    try: return Path(p).read_text().strip()
+    except OSError: return d
+
+
+async def stats(req):
+    c = [int(x) for x in read('/proc/stat').split('\n')[0].split()[1:9]]
+    tot, idle = sum(c), c[3] + c[4]
+    dt, di = tot - last[0], idle - last[1]; last[:] = tot, idle
+    m = {k: int(v.split()[0]) for k, v in (x.split(':') for x in read('/proc/meminfo').split('\n'))}
+    v = os.statvfs(HOME)
+    tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
+    bat = next((p for p in Path('/sys/class/power_supply').glob('BAT*')), None)
+    return web.json_response({
+        'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
+        'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
+        'bat': int(read(bat / 'capacity', 100)) if bat else None,
+        'plug': read(bat / 'status') != 'Discharging' if bat else True})
+
+
+def vstate():
+    return 'open' if os.path.ismount(OPEN) else 'locked' if (VAULT / 'gocryptfs.conf').exists() else 'none'
+
+
+async def crypt(pw, *args):
+    # The password goes in through a pipe, never on a command line where other programs could see it.
+    p = await asyncio.create_subprocess_exec('gocryptfs', '-q', '-nosyslog', *map(str, args), stdin=asyncio.subprocess.PIPE,
+                                             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    p.stdin.write(pw.encode() + b'\n'); p.stdin.close()
+    return await p.wait()
+
+
+async def vault(req):
+    if req.method == 'GET':
+        return web.json_response({'state': vstate()})
+    d = await req.json(); op, st = d['op'], vstate()
+    if op == 'reset':
+        if st != 'locked': raise ValueError('Nothing to clear.')
+        await asyncio.to_thread(shutil.rmtree, VAULT)
+        return web.json_response({'state': vstate()})
+    pw = d['pw']
+    if '\n' in pw or '\r' in pw: raise ValueError('That password cannot be used.')
+    if op == 'create':
+        if st != 'none': raise ValueError('There is already a locked area.')
+        if len(pw) < 8: raise ValueError('Use at least 8 characters.')
+        new = HOME / '.vault.new'
+        if new.exists(): await asyncio.to_thread(shutil.rmtree, new)
+        new.mkdir(mode=0o700)
+        if await crypt(pw, '-init', new): raise ValueError('The locked area could not be made.')
+        new.rename(VAULT); st = 'locked'
+    if st == 'locked':
+        try: OPEN.mkdir(mode=0o700, exist_ok=True)
+        except OSError:   # left over from a crash
+            await (await asyncio.create_subprocess_exec('fusermount3', '-uzq', str(OPEN))).wait()
+        r = await crypt(pw, VAULT, OPEN)
+        if r == 12: raise ValueError('That password is not right.')
+        if r: raise ValueError('The locked area did not open.')
+        (OPEN / 'claude').mkdir(mode=0o700, exist_ok=True)
+    return web.json_response({'state': vstate()})
+
+
+async def term(req):
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1 << 20); await ws.prepare(req)
+    cmd, cwd = ['bash'], HOME
+    if req.query.get('app') == 'claude':
+        ask = req.query.get('ask', '').strip()
+        cmd = ['/usr/local/bin/claude'] + ([' ' + ask if ask.startswith('-') else ask] if ask else [])
+        cwd = HOME / 'Projects'; cwd.mkdir(exist_ok=True)
+    me, you = pty.openpty(); os.set_blocking(me, False)
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('LIBGL', 'WLR'))} | {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
+    sh = await asyncio.create_subprocess_exec('setsid', '-c', *cmd, stdin=you, stdout=you, stderr=you, cwd=cwd, env=env)
+    os.close(you)
+    loop = asyncio.get_running_loop(); ready = asyncio.Event()
+
+    async def out():
+        loop.add_reader(me, ready.set)
+        try:
+            while True:
+                await ready.wait(); ready.clear()
+                while True:
+                    try: b = os.read(me, 65536)
+                    except BlockingIOError: break
+                    if not b: return
+                    await ws.send_bytes(b)
+        except (OSError, ConnectionError): pass   # the shell ended, or the window closed
+        finally:
+            loop.remove_reader(me); await ws.close()
+
+    async def put(b):
+        while b:
+            try: b = b[os.write(me, b):]
+            except BlockingIOError: await asyncio.sleep(.01)
+
+    job = asyncio.create_task(out())
+    try:
+        async for m in ws:
+            if m.type == WSMsgType.BINARY: await put(m.data)
+            elif m.type == WSMsgType.TEXT:
+                c, r = json.loads(m.data); fcntl.ioctl(me, termios.TIOCSWINSZ, struct.pack('HHHH', r, c, 0, 0))
+    except OSError: pass
+    finally:
+        job.cancel(); await asyncio.gather(job, return_exceptions=True); os.close(me)
+        if sh.returncode is None:
+            try: os.killpg(sh.pid, signal.SIGHUP)
+            except ProcessLookupError: pass
+        await sh.wait()
+    return ws
+
+
+async def power(req):
+    op = {'off': 'poweroff', 'restart': 'reboot'}[(await req.json())['op']]
+    os.sync()
+    p = await asyncio.create_subprocess_exec('systemctl', op)
+    if await p.wait():
+        raise ValueError('That did not work. Hold the power button instead.')
+    return web.json_response({})
+
+
+async def home(req): return web.FileResponse(WEB / 'desktop.html')
+
+app = web.Application(middlewares=[guard], client_max_size=32 << 20)
+app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
+                web.get('/api/term', term), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.static('/', WEB)])
+web.run_app(app, sock=s, print=None, access_log=None)

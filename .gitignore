@@ -1,0 +1,14 @@
+# Other people's art: never publish the wallpapers, nor walls.js, which holds previews of them
+/OS sample/walls/
+/OS sample/engine/walls.js
+
+# Logins and local tools
+.credentials.json
+.env
+/.claude/
+__pycache__/
+*.pyc
+
+# Windows
+Thumbs.db
+desktop.ini

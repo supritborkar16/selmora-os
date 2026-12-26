@@ -1,0 +1,21 @@
+#!/bin/bash
+# "kit" changes the desktop from the shell, by sending it a short hidden message.
+say() { printf '\e]777;kit;%s\a' "$1"; }
+row() { printf '  \e[35m%-9s\e[0m%s\n' "$1" "$2"; }
+c=$1; shift 2>/dev/null
+case $c in
+  wall|layout|colour) say "$c;$*" ;;
+  shuffle|mode|undo) say "$c" ;;
+  fetch)
+    . /etc/os-release
+    echo
+    row system "Selmora OS, on $PRETTY_NAME"
+    row kernel "Linux $(uname -r | cut -d+ -f1)"
+    row up "$(uptime -p | cut -c4-)"
+    row memory "$(free -h | awk 'NR==2{print $3" of "$2}')"
+    row space "$(df -h --output=avail "$HOME" | tail -1 | tr -d ' ') free for your files"
+    row help "type: kit"
+    printf '\n  '; for i in 5 6 1 3 2 4; do printf '\e[3%sm●\e[0m ' $i; done; printf '\n\n' ;;
+  *) printf '%s\n' 'kit wall [name]      change the wallpaper' 'kit layout <name>    blossom, island, terminal, angular, paper, mist, zen' \
+     'kit colour #rrggbb   your own colour (or: kit colour wall)' 'kit mode             light or dark' 'kit shuffle          a random new look' 'kit undo' 'kit fetch            about this system' ;;
+esac

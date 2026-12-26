@@ -1,0 +1,12 @@
+# Only runs in our own test virtual machine, which has this special port. Never on a real PC.
+[Unit]
+Description=Selmora OS self test
+After=kiosk.service NetworkManager.service
+ConditionVirtualization=vm
+ConditionPathExists=/dev/virtio-ports/usbkit.test
+
+[Service]
+ExecStart=/usr/lib/usbkit/selftest
+
+[Install]
+WantedBy=graphical.target

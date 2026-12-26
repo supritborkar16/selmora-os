@@ -1,0 +1,3 @@
+# Built images and downloaded fonts stay on this PC
+/out/
+/fonts/*.ttf
