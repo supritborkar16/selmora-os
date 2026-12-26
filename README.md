@@ -130,7 +130,7 @@ A normal rebuild keeps your files and login. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + 
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A["USB disk<br/>new and old PCs"] --> B["Debian 13<br/>read-only system"]
     B --> C["cage + Chromium<br/>one full screen"]
     C --> D["Selmora desktop"]
