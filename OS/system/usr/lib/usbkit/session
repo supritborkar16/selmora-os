@@ -1,15 +1,17 @@
 #!/bin/sh
 # Opens the desktop full screen. labwc keeps it at the back, so other programs open above it.
-D=/home/kit/.usbkit; mkdir -p "$D"
-# A PC switched off without warning leaves these locks behind.
-rm -f "$D/SingletonLock" "$D/SingletonSocket" "$D/SingletonCookie"
 
 # The helper is what makes the terminal and files real. Only this desktop gets the key to it.
 USBKIT_KEY=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 READY=$XDG_RUNTIME_DIR/usbkit.ready; rm -f "$READY"
-( export USBKIT_KEY; while :; do /usr/lib/usbkit/helper; sleep 1; done ) &
+export USBKIT_KEY
+( while :; do /usr/lib/usbkit/helper; sleep 1; done ) &
 
 export XCURSOR_THEME=DMZ-White XCURSOR_SIZE=24
+# The screen failed 3 times within a minute: stop using the graphics card until the next start of the PC.
+L=/run/usbkit; t=$(cut -d. -f1 /proc/uptime); echo "$t" >> $L/starts
+[ "$(awk -v t="$t" 't-$1<60' $L/starts | wc -l)" -gt 3 ] && touch $L/soft
+{ [ -e $L/soft ] || grep -qw selmora.plain /proc/cmdline; } && export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 # No graphics card for 3D (a plain virtual machine): draw with the processor.
 [ -e /dev/dri/renderD128 ] || export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 T=
@@ -18,5 +20,5 @@ T=
 ( export WAYLAND_DISPLAY=wayland-0; while sleep 1; do
     wlrctl toplevel find state:focused || wlrctl toplevel focus app_id:chrome-127.0.0.1__-Default; done ) >/dev/null 2>&1 &
 for i in $(seq 100); do [ -e "$READY" ] && break; sleep .05; done
-export USBKIT_KEY T
-exec labwc -S /usr/lib/usbkit/screen
+export T
+exec labwc -S /usr/lib/usbkit/desktop

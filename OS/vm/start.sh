@@ -30,6 +30,6 @@ T+=(-audiodev "$A" -device intel-hda -device hda-output,audiodev=snd)
 exec env LD_PRELOAD=/cursor.so qemu-system-x86_64 -name "Selmora OS" -machine q35,accel=kvm -cpu host -smp "${CPUS:-6}" -m "${RAM:-2560}" "${FW[@]}" \
   -drive file=/disk/usbkit.qcow2,if=none,id=d -device qemu-xhci -device usb-storage,drive=d,bootindex=1,removable=on \
   -device usb-tablet -device usb-kbd "${SCREEN[@]}" \
-  -nic user,model=virtio-net-pci"$N" -rtc base=utc \
+  -nic user,model=virtio-net-pci"$N" -rtc base="${RTC:-utc}" \
   "${T[@]}" \
   -qmp unix:/tmp/qmp,server=on,wait=off -monitor none -serial none

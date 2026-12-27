@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs inside Docker. Turns /rootfs into one disk that starts on new (UEFI, Secure Boot) and old (BIOS) PCs.
-#   1  tiny area for the old-PC starter   2  USBKIT: the read-only system   3  persistence: your settings
+#   1  tiny area for the old-PC starter   2  USBKIT: the read-only system   3  selmora-data: your files and settings
 set -euo pipefail
 mkdir -p /work /out; cd /work
 echo usbkit > /rootfs/etc/hostname
@@ -11,7 +11,7 @@ ln -sf /run/NetworkManager/resolv.conf /rootfs/etc/resolv.conf
 mkdir -p esp/live esp/EFI/BOOT esp/EFI/debian
 cp /rootfs/boot/vmlinuz-* esp/live/vmlinuz
 cp /rootfs/boot/initrd.img-* esp/live/initrd.img
-mksquashfs /rootfs esp/live/filesystem.squashfs -comp zstd -Xcompression-level 15 -b 256K -noappend -no-progress -quiet \
+mksquashfs /rootfs esp/live/filesystem.squashfs -comp zstd -Xcompression-level "${ZLEVEL:-15}" -b 256K -noappend -no-progress -quiet \
   -wildcards -e 'boot/initrd.img-*' 'boot/vmlinuz-*' 'usr/share/doc/*' 'usr/share/man/*' 'usr/share/info/*' \
   'usr/share/lintian/*' 'var/log/*' 'tmp/*' 'usr/sbin/policy-rc.d' 'var/lib/dbus/machine-id' '.dockerenv'
 cp /usr/lib/shim/shimx64.efi.signed esp/EFI/BOOT/BOOTX64.EFI
@@ -24,7 +24,7 @@ sfdisk -q disk.img <<S
 label: gpt
 start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649
 start=2MiB, size=${ESP_MB}MiB, type=uefi, name=USBKIT
-start=$((2+ESP_MB))MiB, size=${DATA_MB}MiB, type=linux, name=persistence
+start=$((2+ESP_MB))MiB, size=${DATA_MB}MiB, type=linux, name=selmora-data
 S
 truncate -s ${ESP_MB}M esp.img; mkfs.vfat -F32 -n USBKIT esp.img >/dev/null; mcopy -s -i esp.img esp/* ::
 mkdir -p data; printf '/home/kit bind\n/etc/NetworkManager/system-connections bind\n' > data/persistence.conf
@@ -34,7 +34,7 @@ dd if=data.img of=disk.img bs=1M seek=$((2+ESP_MB)) conv=notrunc,sparse status=n
 
 # Old-PC starter: what grub-bios-setup does, without needing a real drive.
 printf 'search --no-floppy --label USBKIT --set=root\nset prefix=($root)/EFI/debian\nconfigfile $prefix/grub.cfg\n' > early.cfg
-grub-mkimage -O i386-pc -o core.img -c early.cfg -p /EFI/debian biosdisk part_gpt fat search search_label normal linux configfile echo test
+grub-mkimage -O i386-pc -o core.img -c early.cfg -p /EFI/debian biosdisk part_gpt fat search search_label normal linux configfile echo test keystatus
 python3 - <<'P'
 import struct
 g=open('/usr/lib/grub/i386-pc/boot.img','rb').read(); c=bytearray(open('core.img','rb').read()); lba=2048

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Puts the read-only rule for the PC's own disks into the starter.
+[ "$1" = prereqs ] && exit 0
+. /usr/share/initramfs-tools/hook-functions
+mkdir -p "$DESTDIR/etc/udev/rules.d"
+cp /etc/udev/rules.d/60-selmora-readonly.rules "$DESTDIR/etc/udev/rules.d/"
+rm -f "$DESTDIR/usr/sbin/blockdev"; copy_exec /usr/sbin/blockdev /usr/sbin

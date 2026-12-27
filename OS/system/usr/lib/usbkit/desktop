@@ -1,0 +1,23 @@
+#!/bin/sh
+# Runs the desktop page, and runs it again whenever it stops. The helper stops it when the page no longer answers.
+# After 3 quick failures it opens in safe mode: plain look, no graphics card, saved settings left alone.
+R=$XDG_RUNTIME_DIR; n=0
+now() { cut -d. -f1 /proc/uptime; }
+while :; do
+  D=/home/kit/.usbkit; X=
+  rm -rf "$R/safe" "$R/desktop.up"
+  # "selmora.plain" comes from the start menu: safe mode by choice.
+  if [ $n -ge 3 ] || grep -qw selmora.plain /proc/cmdline; then D=$R/safe X=--disable-gpu; fi
+  mkdir -p "$D"
+  # A PC switched off without warning leaves these locks behind.
+  rm -f "$D/SingletonLock" "$D/SingletonSocket" "$D/SingletonCookie"
+  t=$(now)
+  # --app: a window without tabs, so keys like Ctrl+W go to the desktop and cannot close it.
+  /usr/bin/chromium --kiosk --app="http://127.0.0.1:7070/?k=$USBKIT_KEY" --ozone-platform=wayland --user-data-dir="$D" \
+    --force-dark-mode --no-first-run --noerrdialogs --hide-crash-restore-bubble --password-store=basic --disable-features=Translate \
+    --overscroll-history-navigation=0 --disable-pinch --disk-cache-size=20000000 $X $T &
+  echo $! > "$R/desktop.pid"; echo "$(now) $n" >> "$R/desktop.starts"; wait $!
+  if [ ! -e "$R/desktop.up" ] || [ $(( $(now) - t )) -lt 60 ]; then n=$((n+1)); else n=0; fi
+  echo "The desktop page stopped. Quick failures: $n"
+  sleep 1
+done

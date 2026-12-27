@@ -1,0 +1,3 @@
+# The PC's own disks can be read but not written: only drives plugged in by USB stay writable.
+# The same rule is inside the starter (see initramfs-tools/hooks/selmora), so it holds from the first moment.
+ACTION!="remove", SUBSYSTEM=="block", KERNEL=="sd*|nvme*|mmcblk*|vd*|hd*", DEVPATH!="*/usb[0-9]*", RUN+="/usr/sbin/blockdev --setro /dev/%k"

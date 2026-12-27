@@ -2,6 +2,8 @@
 Description=Selmora OS desktop
 After=systemd-user-sessions.service systemd-logind.service dbus.service
 Wants=dbus.socket systemd-logind.service
+# Never give up: without this, five quick failures would leave a black screen.
+StartLimitIntervalSec=0
 
 [Service]
 User=kit
@@ -16,6 +18,11 @@ StandardError=journal
 ExecStart=/usr/lib/usbkit/session
 Restart=always
 RestartSec=1
+RestartSteps=5
+RestartMaxDelaySec=10
+RuntimeDirectory=usbkit
+RuntimeDirectoryPreserve=yes
+OOMScoreAdjust=-500
 
 [Install]
 WantedBy=graphical.target

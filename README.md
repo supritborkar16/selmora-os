@@ -94,6 +94,17 @@ kit fetch             # about this system
 | Weather | 🎨 Example only |
 | Starting a real PC from a USB stick | ⏳ Not tried yet |
 
+## When something goes wrong
+
+| Problem | What happens |
+| --- | --- |
+| The desktop crashes or freezes | It opens again by itself, with your windows and running terminals |
+| It fails three times in a row | Safe mode: a plain look, with your own settings left alone |
+| Your own CSS hides everything | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>0</kbd> turns it off |
+| It does not start properly | Tap <kbd>F4</kbd> while it starts, and choose safe mode |
+
+The PC's own disks are locked against writing from the moment Selmora starts.
+
 ## Build it
 
 You need Windows with Docker Desktop running, and a PC that lets Docker use KVM.

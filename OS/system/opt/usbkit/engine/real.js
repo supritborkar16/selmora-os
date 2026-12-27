@@ -4,6 +4,17 @@
 const API=async(p,body)=>{const r=await fetch('/api/'+p,body?{method:'POST',body:JSON.stringify(body)}:{}),j=await r.json().catch(()=>({error:'The system did not answer.'}));if(!r.ok)throw Error(j.error||'That did not work.');return j};
 const size=n=>{for(const u of['B','KB','MB','GB'])if(n<1000||u==='GB')return(n<10&&u!=='B'?n.toFixed(1):Math.round(n))+' '+u;else n/=1000};
 
+// ---------- Staying alive: the helper asks, this answers. No answer means a crash, and the helper opens a new desktop.
+// It starts at once, so a slow PC is not taken for a broken one. 'up': the desktop is drawn. 'bad': an error, and 15 seconds later still nothing drawn.
+// It also carries the list of open windows, see the end of this file.
+let drawn=false,told,wire,before,sent='';const tell=t=>{told=t;if(wire?.readyState===1)wire.send(t)};
+(function line(){const s=wire=new WebSocket(`ws://${location.host}/api/alive`);s.onopen=()=>{sent='';if(told)s.send(told)};s.onmessage=e=>{if(e.data==='?')s.send('.');else before??=JSON.parse(e.data)};s.onclose=()=>setTimeout(line,1000)})();
+on('set',()=>{if(!drawn){drawn=true;tell('up')}});
+for(const k of['error','unhandledrejection'])addEventListener(k,()=>{if(!drawn)setTimeout(()=>drawn||tell('bad'),15000)});
+// Your own CSS can hide everything, on every start. Ctrl+Alt+0 always takes it away.
+addEventListener('keydown',e=>{if(e.ctrlKey&&e.altKey&&e.code==='Digit0'){e.preventDefault();e.stopImmediatePropagation();set({css:''});toast('Your own CSS is off. Ctrl+Z brings it back.')}},true);
+setTimeout(()=>API('stats').then(s=>s.safe&&toast('Selmora had trouble starting, so this is a plain safe mode. Restart to get your own look back.'),()=>{}),4000);
+
 // ---------- System numbers
 D.free=D.size=0;D.h.fill(0);D.m.fill(0);
 let asking=false;
@@ -52,7 +63,7 @@ const PANE={
     f();on('net',()=>{if(!busy&&!ask)f()});let t=0,wait=false;every(p,()=>{if(busy||ask||wait||t++%6)return;wait=true;net(API('wifi?scan=1')).catch(()=>{}).finally(()=>wait=false)})}};
 // Every volume slider moves the loudness of the whole system. Songs play at full level inside it.
 M.vol=100;{const old=slid;slid=e=>{old(e);for(const r of e.querySelectorAll('input[data-s=vol]')){r.max=100;const show=()=>r.style.setProperty('--v',r.value+'%'),f=()=>{if(+r.value!==SND.vol&&Date.now()>sndT)r.value=SND.vol;show()};r.value=SND.vol;show();on('snd',f);r.oninput=()=>{show();setSnd({vol:+r.value,mute:false})}}}}
-{let n=0;const look=()=>{if(document.hidden)return;if(!(n%3))seeSnd();if(!(n++%10)&&!popE)net(API('wifi')).catch(()=>{})};addEventListener('load',()=>{look();setInterval(look,1000)})}
+{let n=0;const look=()=>{if(document.hidden)return;if(!(n%3))seeSnd();if(!(n++%10)&&!popE)net(API('wifi')).catch(()=>{})};addEventListener('load',()=>{look();setInterval(look,1000)})}   // popE comes with shell.js
 
 // ---------- Shut down
 APPS.power={n:'Power',i:'power',info:'Shut down or restart',float:true,make(b,w){
@@ -221,12 +232,10 @@ new MutationObserver(()=>{const f=n=>{if(n&&B.classList.contains('launch')&&docu
 
 // ---------- After a crash: the helper remembers which windows were open, and gives them back.
 (async()=>{
-  while(B.classList.contains('locked')||typeof S!=='object')await wait(100);
-  let told='';const list=()=>JSON.stringify({cur,w:desks.flatMap((d,i)=>d.w.map(w=>({id:w.id,desk:i,fl:!!w.fl,full:!!w.full,r:w.r,sid:w.sid,on:d.on===w})))});
-  const join=first=>{const ws=new WebSocket(`ws://${location.host}/api/alive`);let t;
-    ws.onmessage=e=>{const o=JSON.parse(e.data);if(first&&o.w?.length){
-        for(const x of o.w){if(!APPS[x.id])continue;given=x.sid||'';const w=openW(x.id,{desk:x.desk,fl:x.fl});given='';w.r=x.r;w.full=x.full}
-        cur=o.cur||0;tile();for(const[i,d]of desks.entries()){const k=o.w.filter(x=>x.desk===i).findIndex(x=>x.on);if(d.w[k])d.on=d.w[k]}focus(desks[cur].on);toast('The desktop restarted. Your windows are back.')}
-      first=false;t=setInterval(()=>{const n=list();if(n!==told){told=n;ws.send(n)}},1000)};
-    ws.onclose=()=>{clearInterval(t);told='';setTimeout(()=>join(first),1000)}};
-  join(true)})();
+  while(B.classList.contains('locked')||typeof S!=='object'||!before)await wait(100);
+  if(before.w?.length){
+    for(const x of before.w){if(!APPS[x.id])continue;given=x.sid||'';const w=openW(x.id,{desk:x.desk,fl:x.fl});given='';w.r=x.r;w.full=x.full}
+    cur=before.cur||0;tile();for(const[i,d]of desks.entries()){const k=before.w.filter(x=>x.desk===i).findIndex(x=>x.on);if(d.w[k])d.on=d.w[k]}
+    focus(desks[cur].on);toast('The desktop restarted. Your windows are back.')}
+  const list=()=>JSON.stringify({cur,w:desks.flatMap((d,i)=>d.w.map(w=>({id:w.id,desk:i,fl:!!w.fl,full:!!w.full,r:w.r,sid:w.sid,on:d.on===w})))});
+  setInterval(()=>{const n=list();if(n!==sent&&wire.readyState===1){sent=n;wire.send(n)}},1000)})();

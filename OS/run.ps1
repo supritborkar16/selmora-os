@@ -9,7 +9,8 @@ wsl -d docker-desktop -e /sbin/modprobe kvm_amd 2>$null; wsl -d docker-desktop -
 docker build -q -f "$PSScriptRoot\Dockerfile" --target vm -t usbkit-vm (Split-Path $PSScriptRoot)
 docker exec usbkit-vm python3 /qmp.py off 2>$null | Out-Null; docker wait usbkit-vm 2>$null | Out-Null
 docker rm -f usbkit-vm 2>$null | Out-Null
-$opt = @('-e', "BIOS=$([int][bool]$OldPc)", '-e', "SNAP=$([int][bool]$Throwaway)")
+$opt = @('-e', "BIOS=$([int][bool]$OldPc)", '-e', "SNAP=$([int][bool]$Throwaway)",
+  '-e', "RTC=$(Get-Date -Format s)")   # like a real Windows PC, whose clock holds the local time
 if ($Test) { $opt += '-e', 'TEST=1', '-p', '127.0.0.1:9223:9223' }
 # The window needs WSLg, the part of Windows that shows Linux windows.
 if (-not $Browser -and -not $NoBrowser) {

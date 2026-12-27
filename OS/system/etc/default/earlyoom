@@ -1,0 +1,2 @@
+# Nearly out of memory: end the biggest program before everything stalls. Terminals go first (see helper), the desktop last.
+EARLYOOM_ARGS="-r 0 -m 4 -s 10 --avoid '^(cage|labwc|systemd|dbus-daemon|helper)$'"

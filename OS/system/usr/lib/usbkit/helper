@@ -17,6 +17,7 @@ from aiohttp import web, WSMsgType
 KEY = os.environ.pop('USBKIT_KEY')
 SELF = f'http://{HOST}:{PORT}'
 HOME = Path.home()
+RUN = Path(os.environ['XDG_RUNTIME_DIR'])
 TRASH = HOME / '.local/share/Trash'
 WEB = Path('/opt/usbkit')
 VAULT = HOME / '.vault'                                    # what is on the stick: scrambled
@@ -183,6 +184,7 @@ async def stats(req):
     tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
     bat = battery()
     return web.json_response({
+        'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
         'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
         'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
         'bat': bat[0] if bat else None, 'plug': bat[1] if bat else True})
@@ -257,7 +259,7 @@ class Shell:
         self.me, you = pty.openpty(); os.set_blocking(self.me, False)
         self.old, self.n, self.ws, self.end, self.ready = bytearray(), 0, None, None, asyncio.Event()
         env = {k: v for k, v in os.environ.items() if not k.startswith(('LIBGL', 'WLR'))} | {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
-        self.sh = await asyncio.create_subprocess_exec('setsid', '-c', *cmd, stdin=you, stdout=you, stderr=you, cwd=cwd, env=env)
+        self.sh = await asyncio.create_subprocess_exec('choom', '-n', '800', '--', 'setsid', '-c', *cmd, stdin=you, stdout=you, stderr=you, cwd=cwd, env=env)
         os.close(you); self.job = asyncio.create_task(self.read())
         return self
 
@@ -331,34 +333,58 @@ async def term(req):
     return ws
 
 
-# The page keeps this line open and says which windows it has. If the line breaks and stays broken, the page
-# has crashed: the browser is started again (see "screen") and gets the list back.
-page, windows = None, '[]'
+# One open line to the desktop page does three jobs. The page says which windows it has, so a new page can bring them
+# back. A crashed page drops the line, and a stuck one stops answering on it.
+pages, windows = set(), '[]'
+beat = {'pid': 0, 'ever': False, 'bad': 0, 't': 0}   # bad: the process whose page could not draw the desktop
 
 
-def browser():
-    try: return int(os.readlink(HOME / '.usbkit/SingletonLock').rsplit('-', 1)[1])
-    except (OSError, ValueError, IndexError): return 0
-
-
-async def revive(pid):
-    await asyncio.sleep(4)
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        if page is not None or not pid or browser() != pid: return
-        try: os.kill(pid, sig)
-        except ProcessLookupError: return
-        await asyncio.sleep(3)
+def desktop():
+    return int(read(RUN / 'desktop.pid', 0) or 0)
 
 
 async def alive(req):
-    global page, windows, rescue
-    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1 << 16); await ws.prepare(req)
-    page = ws; pid = browser(); await ws.send_str(windows)
-    async for m in ws:
-        if m.type == WSMsgType.TEXT and page is ws: windows = m.data
-    if page is ws:
-        page = None; rescue = asyncio.create_task(revive(pid))
+    global windows
+    ws = web.WebSocketResponse(max_msg_size=1 << 16); await ws.prepare(req)
+    pages.add(ws); beat.update(ever=True, t=time.monotonic())
+    try:
+        w = windows
+        if (RUN / 'safe').is_dir() and w != '[]':   # safe mode: one of the other windows may be what broke it
+            w = json.loads(w); w['w'] = [x for x in w['w'] if x['id'] in ('term', 'claude')]; w = json.dumps(w)
+        await ws.send_str(w)
+        async for m in ws:
+            beat['t'] = time.monotonic()
+            if m.type != WSMsgType.TEXT: continue
+            if m.data == 'bad':
+                if not (RUN / 'safe').is_dir(): beat['bad'] = desktop()   # safe mode has nothing simpler to go to
+            elif m.data == 'up': (RUN / 'desktop.up').touch()
+            elif m.data[:1] == '{': windows = m.data
+    finally:
+        pages.discard(ws)
+        if not pages: beat['t'] = time.monotonic()
     return ws
+
+
+async def watch():
+    """Ends a desktop page that crashed (5 s), hangs (60 s) or never loaded (5 min). 'desktop' then starts a new one."""
+    while True:
+        await asyncio.sleep(2.5); now = time.monotonic(); pid = desktop()
+        if pid != beat['pid']: beat.update(pid=pid, ever=bool(pages), t=now)
+        for ws in list(pages):
+            try: await asyncio.wait_for(ws.send_str('?'), 2)
+            except (OSError, RuntimeError, asyncio.TimeoutError): pass
+        if beat['bad'] != pid and now - beat['t'] < (300 if not beat['ever'] else 60 if pages else 5): continue
+        if '--kiosk' not in (read(f'/proc/{pid}/cmdline') or ''): continue   # never end anything but the desktop
+        print('The desktop page stopped answering. Starting it again.', flush=True)
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            try: os.kill(pid, sig)
+            except ProcessLookupError: break
+            await asyncio.sleep(4)
+        beat['t'] = time.monotonic()
+
+
+async def watching(app):
+    job = asyncio.create_task(watch()); yield; job.cancel()
 
 
 async def run(*a, say=None):
@@ -432,4 +458,5 @@ async def home(req): return web.FileResponse(WEB / 'desktop.html')
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
                 web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.get('/api/sound', sound), web.post('/api/sound', sound), web.static('/', WEB)])
+app.cleanup_ctx.append(watching)
 web.run_app(app, sock=s, print=None, access_log=None)
