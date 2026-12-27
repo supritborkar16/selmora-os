@@ -1,0 +1,7 @@
+#!/bin/sh
+# Opens a USB drive for reading only, at /run/selmora/NAME. The PC backup is looked for there.
+set -e
+T=$(blkid -o value -s TYPE "/dev/$1")
+case $T in ntfs) T=ntfs3 ;; exfat|vfat) ;; *) exit 0 ;; esac
+mkdir -p "/run/selmora/$1"
+exec mount -t "$T" -o ro,nosuid,nodev,noexec,uid=1000,gid=1000,umask=077 "/dev/$1" "/run/selmora/$1"

@@ -59,6 +59,8 @@ RUN --mount=from=brave,source=/debs,target=/tmp/brave --mount=from=spotify,sourc
  && test -x /usr/bin/brave-browser && test -x /usr/bin/spotify
 # Staying up: memory that squeezes itself, and an early stop for a program that eats all of it.
 RUN apt-get update && apt-get install -y systemd-zram-generator earlyoom && apt-get distclean
+# Opens the PC backup that Backup/backup.ps1 makes in Windows.
+RUN apt-get update && apt-get install -y restic && apt-get distclean
 COPY OS/fonts/*.ttf /usr/share/fonts/truetype/usbkit/
 COPY OS/system/ /
 RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \

@@ -14,12 +14,14 @@ sha256sum pc.img | cut -c1-16 > before
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
 FW=(-drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=vars.fd)
 [ "${BIOS:-0}" = 1 ] && FW=()
-T=(); N=
+T=(); T0=(); N=
+# USB: more drives in the USB ports, given as files. They are not written to either.
+i=0; for u in $USB; do T0+=(-drive file=$u,format=raw,if=none,id=u$i,snapshot=on -device usb-storage,drive=u$i,id=stick$i); i=$((i+1)); done
 [ "${DOOR:-1}" = 1 ] && N=,hostfwd=tcp:${PORT:+127.0.0.1}:${PORT:-9223}-:9223 && T=(-device virtio-serial -chardev file,id=t,path=/tmp/report.txt -device virtserialport,chardev=t,name=usbkit.test)
 qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m "${RAM:-1500}" "${FW[@]}" \
   -drive file=run.qcow2,if=none,id=d,cache=writeback -device qemu-xhci -device usb-storage,drive=d,bootindex=1 \
   -drive file=pc.img,format=raw,if=none,id=pc -device nvme,drive=pc,serial=pc \
-  -device usb-tablet -device usb-kbd -device virtio-vga,xres=1280,yres=720 -display none \
+  "${T0[@]}" -device usb-tablet -device usb-kbd -device virtio-vga,xres=1280,yres=720 -display none \
   -nic user,model=virtio-net-pci"$N" "${T[@]}" -qmp unix:/tmp/qmp,server=on,wait=off -monitor none -serial none &
 echo $! > pid; wait $! || true
 [ -z "$PORT" ] || exit 0   # started without a container

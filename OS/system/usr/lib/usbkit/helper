@@ -13,6 +13,7 @@ import asyncio, fcntl, hmac, json, pty, shutil, signal, struct, termios, time
 from pathlib import Path
 from urllib.parse import quote, unquote
 from aiohttp import web, WSMsgType
+import backup
 
 KEY = os.environ.pop('USBKIT_KEY')
 SELF = f'http://{HOST}:{PORT}'
@@ -457,6 +458,6 @@ async def home(req): return web.FileResponse(WEB / 'desktop.html')
 
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
-                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.get('/api/sound', sound), web.post('/api/sound', sound), web.static('/', WEB)])
+                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.get('/api/sound', sound), web.post('/api/sound', sound), *backup.routes(free), web.static('/', WEB)])
 app.cleanup_ctx.append(watching)
 web.run_app(app, sock=s, print=None, access_log=None)

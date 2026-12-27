@@ -88,12 +88,29 @@ kit fetch             # about this system
 | Claude Code, with its login locked by your password | ✅ Works up to the sign-in page, not tested past it |
 | Brave and Spotify, with their logins locked by the same password | ✅ They open. Signing in is not tested yet |
 | Files and settings kept after a restart or rebuild | ✅ Works |
-| PC backup | Not built yet, and the app says so. Next to be built |
+| PC backup: made in Windows, opened in Selmora | ✅ Works with sample files, not tried on a real PC |
 | Songs from your Music folder | ✅ Works |
 | Wi-Fi: on, off and joining a network | ⏳ Works with simulated networks, not tried on a PC with Wi-Fi |
 | Sound level and battery on the bar | ✅ In the virtual machine the battery is the one of the PC around it |
 | Weather | 🎨 Example only |
 | Starting a real PC from a USB stick | ⏳ Not tried yet |
+
+## Back up your PC
+
+You make the backup in Windows and open it in Selmora, or on any other Windows PC.
+
+1. Plug in a USB drive that is **not** your Selmora stick.
+2. Double-click `Back up this PC.bat` in the [`Backup`](Backup) folder, choose **1**, and pick the drive.
+3. The first time, make a password. **Without it nobody can open the backup, and it cannot be recovered.**
+
+- It copies Desktop, Documents, Pictures, Videos, Music and Downloads. Change the list in `Backup/my-folders.txt`.
+- After the first time only new and changed files are copied. Older versions stay, so the drive slowly fills up.
+- Every run checks the backup and compares ten files with the ones on your PC. The first run reads all of it again.
+- Files that are only online in OneDrive are not copied, and it tells you about files it could not read.
+
+To bring files back in Selmora, plug the drive in and open **Backup**. They go to `Restored` in your files. In Windows, choose **2**.
+
+[restic](https://restic.net) does the copying and the encryption. It is downloaded once, and used only if it is the real one.
 
 ## When something goes wrong
 
@@ -164,6 +181,7 @@ flowchart TD
 
 | Folder | Holds |
 | --- | --- |
+| [`Backup/`](Backup) | The backup program for Windows |
 | [`OS/`](OS) | The system, and the scripts that build and run it |
 | [`OS sample/`](OS%20sample) | The desktop itself, which the build copies in |
 | [`docs/`](docs) | The pictures on this page |

@@ -108,11 +108,46 @@ const scan=async()=>{const L=await finds().catch(()=>[]);if(!L.length||M.list[0]
  sound=()=>{M.au?.pause();make();M.au.onloadedmetadata=()=>{song()[2]=M.au.duration;emit('music')}}}
 setTimeout(scan,2500);
 
-// ---------- Backup is not built yet. It must never look as if anything was saved.
+// ---------- PC backup: made in Windows, opened here. Nothing on the backup drive is ever changed.
 BK.on=false;BK.got=0;
-APPS.backup.make=b=>{b.innerHTML='<div style="height:100%;display:grid;place-content:center;gap:.6rem;text-align:center"><b style="font-size:1.35rem">PC backup is not ready yet</b><p class="dm" style="max-width:26rem">Selmora cannot copy files from this PC so far. Nothing has been backed up.</p></div>'};
-WG.backup.mk=e=>{e.innerHTML=pill('save','x','PC backup');e.querySelector('[data-x]').textContent='Not ready'};
+const PCB={drives:[],open:null,snaps:[],job:{n:0}};let pcbSeen=null;
+const pcb=(p,body)=>API(p,body).then(s=>{const j=s.job;Object.assign(PCB,s);
+  if(pcbSeen===null)pcbSeen=j.busy?j.n-1:j.n;if(j.n>pcbSeen&&!j.busy){pcbSeen=j.n;toast(j.err?`${j.name} did not come back. ${j.err}`:`${j.to} is back. Look in Files, in Restored.`)}emit('pcb')});
+const when=t=>new Date(t*1000).toLocaleString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+APPS.backup.info='Bring files back from your PC backup';
+APPS.backup.make=(b,w)=>{
+  let trail=[],view='',s='',at='',q='',items=[],sel=null,nr=0,t=0;
+  const mid=h=>`<div style="min-height:100%;display:grid;place-content:center;justify-items:center;gap:.9rem;text-align:center"><div class="shape" style="width:4.2rem;height:4.2rem;background:var(--p);color:var(--op);display:grid;place-items:center;font-size:1.7rem">${ic('save')}</div>${h}</div>`;
+  const none=()=>{b.innerHTML=mid('<b style="font-size:1.35rem">Plug in your backup drive</b><p class="dm" style="max-width:27rem">Backups are made in Windows, with "Back up this PC". Plug that drive in here to bring files back from it.</p>')};
+  const lock=()=>{b.innerHTML=mid(`<b style="font-size:1.35rem">Your backup is here</b><p class="dm" style="max-width:26rem">Type the password you made for the backup in Windows.</p><form style="display:grid;gap:.9rem;justify-items:center;width:min(20rem,80%)">${PCB.drives.length>1?`<select class="field" aria-label="Drive">${PCB.drives.map(d=>`<option>${esc(d)}</option>`).join('')}</select>`:''}<input class="field" type="password" aria-label="Backup password" placeholder="Backup password"><p role="status" data-err style="color:var(--p);min-height:1.4em"></p><button class="btn">Open</button></form>`);
+    const f=b.querySelector('form'),i=f.querySelector('input'),er=f.querySelector('[data-err]'),bt=f.querySelector('button');
+    f.onsubmit=async e=>{e.preventDefault();if(bt.disabled)return;bt.disabled=true;er.textContent='Opening...';try{await pcb('backup',{op:'open',drive:f.querySelector('select')?.value||PCB.drives[0],pw:i.value})}catch(x){er.textContent=x.message;i.value='';i.focus()}bt.disabled=false};
+    setTimeout(()=>{if(!B.classList.contains('locked')&&desks[cur].on===w)i.focus()},80)};
+  const full=()=>{s=PCB.snaps[0]?.id||'';at=q='';
+    if(!s){b.innerHTML=mid('<b style="font-size:1.35rem">This backup is empty</b><p class="dm">Run "Back up this PC" in Windows first.</p>');return}
+    b.innerHTML=`<div style="display:grid;grid-template-rows:auto auto 1fr auto;gap:.8rem;height:100%"><div class="row" style="flex-wrap:wrap;gap:.6rem"><select class="field" aria-label="Which backup" style="flex:1;min-width:12rem">${PCB.snaps.map((x,i)=>`<option value="${esc(x.id)}">${i?'':'Newest: '}${when(x.t)}</option>`).join('')}</select><form style="flex:1;min-width:12rem"><input class="field" type="search" aria-label="Find by name" placeholder="Find by name"></form><button class="btn q" data-k="close">Close backup</button></div><div class="ell" data-path></div><div data-list style="overflow:auto;scrollbar-width:thin;min-height:0"></div><div class="row" style="gap:.8rem"><button class="btn" data-k="bring"></button><span class="ell dm" data-sel role="status" style="flex:1"></span></div></div>`;
+    b.querySelector('select').onchange=e=>{s=e.target.value;at=q='';b.querySelector('input').value='';load()};
+    b.querySelector('form').onsubmit=e=>{e.preventDefault();q=e.target.firstChild.value.trim();load()};load()};
+  const foot=()=>{const x=b.querySelector('[data-sel]'),k=b.querySelector('[data-k=bring]');if(!x)return;const j=PCB.job;x.textContent=j.busy?`Bringing back ${j.name}...`:sel?`${sel.n}${sel.dir?'':', '+size(sel.size)}`:'Pick a file or folder. Open a folder with a double click.';k.textContent='Bring back';k.disabled=j.busy||!sel;k.style.opacity=k.disabled?.45:''};
+  const load=async()=>{const me=++nr,L=b.querySelector('[data-list]'),P=b.querySelector('[data-path]');sel=null;foot();
+    P.innerHTML=q?`<button data-go="">Backup</button> <span class="dm">/</span> <b>Names with "${esc(q)}"</b>`:'<button data-go="">Backup</button>'+trail.map((x,i)=>` <span class="dm">/</span> <button data-go="${i}">${esc(x.n)}</button>`).join('');
+    L.innerHTML='<p class="dm" style="padding:.6rem">Looking...</p>';
+    try{const r=await API(`backup/ls?s=${s}&`+(q?'q='+encodeURIComponent(q):'p='+encodeURIComponent(at)));if(me!==nr||!L.isConnected)return;items=r.items;
+      L.innerHTML=items.length?items.map((f,i)=>`<button class="li" data-i="${i}"><span class="row" style="gap:.6rem;min-width:0"><span style="opacity:.75">${ic(f.dir?'folder':{pic:'img',song:'music',film:'play'}[KIND(f.n)]||'pen')}</span><span class="ell">${esc(f.n)}${q?` <span class="dm">${esc(f.p.split('/').slice(4,-1).join('/'))}</span>`:''}</span></span><span class="dm">${f.dir?'':size(f.size)}</span></button>`).join('')+(r.more?`<p class="dm" style="padding:.6rem">And ${r.more} more. Search for a longer part of the name.</p>`:''):`<p class="dm" style="padding:.6rem">${q?'Nothing has that name.':'This folder is empty.'}</p>`}
+    catch(x){if(me===nr&&L.isConnected)L.innerHTML=`<p style="padding:.6rem">${esc(x.message)}</p>`}};
+  const enter=f=>{if(q){q='';b.querySelector('input').value='';trail=[]}trail.push(f);at=f.p;load()};
+  const show=()=>{const v=PCB.open?'open'+PCB.open:PCB.drives.length?'lock'+PCB.drives:'none';if(v!==view){view=v;trail=[];PCB.open?full():PCB.drives.length?lock():none()}else foot()};
+  b.onclick=e=>{const g=e.target.closest('[data-go]'),l=e.target.closest('[data-i]'),k=e.target.closest('[data-k]')?.dataset.k;
+    if(g){q='';b.querySelector('input').value='';trail=g.dataset.go===''?[]:trail.slice(0,+g.dataset.go+1);at=trail.at(-1)?.p||'';return load()}
+    if(l){sel=items[l.dataset.i];b.querySelectorAll('[data-i]').forEach(x=>x.classList.toggle('on',x===l));return foot()}
+    if(k==='close')pcb('backup',{op:'close'}).catch(x=>toast(x.message));if(k==='bring'&&sel)pcb('backup',{op:'bring',s,p:sel.p}).catch(x=>toast(x.message))};
+  b.ondblclick=e=>{const l=e.target.closest('[data-i]'),f=l&&items[l.dataset.i];if(f?.dir)enter(f)};
+  b.onkeydown=e=>{const l=e.target.closest('[data-i]');if(!l)return;if(/^Arrow(Up|Down)$/.test(e.key)){e.preventDefault();e.stopPropagation();const n=e.key==='ArrowDown'?l.nextElementSibling:l.previousElementSibling;if(n?.dataset.i){n.focus();n.click()}}
+    else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const f=items[l.dataset.i];f.dir?enter(f):l.click()}};
+  show();on('pcb',()=>{if(b.isConnected)show()});every(b,()=>{if(!(t++%2))pcb('backup').catch(()=>{})})};
+WG.backup.mk=e=>{e.innerHTML=pill('save','x','PC backup');const f=()=>e.querySelector('[data-x]').textContent=PCB.open?'Open':PCB.drives.length?'Drive found':'No drive';f();on('pcb',f)};
 BL.backup.mk=e=>{e.innerHTML=ic('save');e.dataset.app='backup'};
+setInterval(()=>{if(!document.hidden)pcb('backup').catch(()=>{})},10000);
 if(!store.get('tasks'))store.set('tasks',T().map(t=>[t[0],0]));
 
 // ---------- Terminal: a real shell. xterm.js draws it, in the desktop's own colours.

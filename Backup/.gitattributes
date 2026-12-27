@@ -1,0 +1,2 @@
+# Windows needs these line ends, also in a zip from GitHub
+*.bat text eol=crlf
