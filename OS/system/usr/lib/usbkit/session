@@ -15,7 +15,5 @@ export XCURSOR_THEME=DMZ-White XCURSOR_SIZE=24
 T=
 [ -e /dev/virtio-ports/usbkit.test ] && systemd-detect-virt -q --vm && T='--remote-debugging-port=9222 --remote-allow-origins=*'
 for i in $(seq 100); do [ -e "$READY" ] && break; sleep .05; done
-# --app: a window without tabs, so keys like Ctrl+W go to the desktop and cannot close it.
-exec cage -d -- /usr/bin/chromium --kiosk --app="http://127.0.0.1:7070/?k=$USBKIT_KEY" --ozone-platform=wayland --user-data-dir="$D" \
-  --force-dark-mode --no-first-run --noerrdialogs --hide-crash-restore-bubble --password-store=basic --disable-features=Translate \
-  --overscroll-history-navigation=0 --disable-pinch $T
+export USBKIT_KEY T
+exec cage -d -- /usr/lib/usbkit/screen

@@ -45,4 +45,5 @@ with open('disk.img','r+b') as d:
     d.seek(0); d.write(b); assert len(c)<=1<<20; d.seek(lba*512); d.write(c)
 P
 qemu-img convert -O qcow2 disk.img /out/usbkit.qcow2
+( cd /out; sha256sum usbkit.qcow2 > usbkit.sha256 )   # keep.sh checks this: copying out of Docker has gone wrong before
 { du -h --apparent-size esp/live/*; ls -lh /out/usbkit.qcow2; } > /out/sizes.txt

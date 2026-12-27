@@ -21,7 +21,7 @@ else
 fi
 [ "${SNAP:-0}" = 1 ] && T+=(-snapshot)   # throwaway: nothing is saved
 [ "${WINDOW:-0}" = 1 ] || websockify --web /usr/share/novnc 6080 127.0.0.1:5900 >/tmp/novnc.log 2>&1 &
-exec qemu-system-x86_64 -name "Selmora OS" -machine q35,accel=kvm -cpu host -smp "${CPUS:-6}" -m "${RAM:-2560}" "${FW[@]}" \
+exec env LD_PRELOAD=/cursor.so qemu-system-x86_64 -name "Selmora OS" -machine q35,accel=kvm -cpu host -smp "${CPUS:-6}" -m "${RAM:-2560}" "${FW[@]}" \
   -drive file=/disk/usbkit.qcow2,if=none,id=d -device qemu-xhci -device usb-storage,drive=d,bootindex=1,removable=on \
   -device usb-tablet -device usb-kbd "${SCREEN[@]}" \
   -nic user,model=virtio-net-pci"$N" -rtc base=utc \

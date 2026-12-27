@@ -70,9 +70,16 @@ RUN DATA_MB=$DATA_MB bash /pack.sh
 FROM scratch AS image
 COPY --from=pack /out/ /
 
+# Turns the mouse pointer the right way up, see cursor.c.
+FROM debian:trixie-slim AS cursor
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && apt-get distclean
+COPY OS/vm/cursor.c /
+RUN gcc -O2 -Wall -Werror -shared -fPIC -o /cursor.so /cursor.c
+
 FROM debian:trixie-slim AS vm
 RUN apt-get update && apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils fdisk ovmf novnc websockify python3-minimal && apt-get distclean
 # For a real window on the Windows desktop, drawn by the graphics card.
 RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends qemu-system-gui qemu-system-modules-opengl libgl1-mesa-dri libegl1 mesa-utils && apt-get distclean
+COPY --from=cursor /cursor.so /
 COPY OS/vm/ /
 ENTRYPOINT ["bash", "/start.sh"]

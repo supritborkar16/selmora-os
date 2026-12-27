@@ -1,10 +1,12 @@
 'use strict';
 // ---------- Live values. Anything marked "example" is made up, because this sample runs in a browser.
 const SEC=[],FR=[];
-const every=(e,f)=>{SEC.push([e,f]);f()},frame=(e,f)=>FR.push([e,f]);
+const every=(e,f)=>{SEC.push([e,f]);f()},frame=(e,f)=>{FR.push([e,f]);kick()};
 const alive=L=>{for(let i=L.length;i--;)if(!L[i][0].isConnected)L.splice(i,1)};
 setInterval(()=>{live();alive(SEC);for(const[,f]of[...SEC])f()},1000);
-let lf=0;function loop(t){requestAnimationFrame(loop);if(t-lf<30)return;lf=t;if(document.hidden)return;alive(FR);for(const[e,f]of[...FR])if(e.clientWidth)f(t)}
+// Runs only while something is drawing by itself, such as sound bars. Otherwise the desktop can rest completely.
+let ticking=false;function kick(){if(!ticking){ticking=true;requestAnimationFrame(loop)}}
+function loop(t){alive(FR);if(!FR.length){ticking=false;return}let n=0;if(!document.hidden)for(const[e,f]of[...FR])if(e.clientWidth&&!e.closest('.under')){f(t);n++}setTimeout(()=>requestAnimationFrame(loop),n?20:400)}
 const D={cpu:22,mem:47,tmp:46,bat:82,chg:false,disk:59,h:Array.from({length:50},(_,i)=>24+Math.sin(i/3)*12),m:Array.from({length:50},(_,i)=>46+Math.sin(i/6)*5),t0:Date.now()};
 function live(){D.cpu=Math.max(4,Math.min(96,D.cpu+(Math.random()-.5)*22));D.mem=Math.max(38,Math.min(68,D.mem+(Math.random()-.5)*3));D.tmp=44+D.cpu*.16;D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift();if(BK.on){BK.got=Math.min(64.4,BK.got+.42);if(BK.got>=64.4){BK.on=false;toast('Backup finished. Everything was checked.')}}}
 if(navigator.getBattery)navigator.getBattery().then(b=>{const f=()=>{D.bat=Math.round(b.level*100);D.chg=b.charging};f();b.onlevelchange=b.onchargingchange=f}).catch(()=>{});
@@ -91,7 +93,11 @@ const BL={
  ws:{n:'Desktops',i:'win',mk(e){e.innerHTML=`<div class="ws ${S.wsStyle==='numbers'?'num':''}">${[0,1,2,3,4].map(i=>`<button data-ws="${i}" aria-label="Desktop ${i+1}">${S.wsStyle==='numbers'?i+1:''}</button>`).join('')}</div>`;const f=()=>e.querySelectorAll('button').forEach((b,i)=>{b.classList.toggle('on',i===cur);b.classList.toggle('has',desks[i].w.length>0)});on('ws',f);f()}},
  title:{n:'Window name',i:'win',mk(e){e.innerHTML=ic('win')+'<span class="lbl ell" style="max-width:13rem"></span>';const f=()=>e.lastChild.textContent=desks[cur].on?.app.n||'Desktop '+(cur+1);on('ws',f);f()}},
  dock:{n:'App dock',i:'grid',mk(e){e.style.paddingInline='.45rem';if(e.vert)e.style.padding='.45rem 0';e.innerHTML=`<div class="dock">${S.pins.map(k=>`<button data-app="${k}" title="${APPS[k].n}" aria-label="${APPS[k].n}">${appIcon(k)}</button>`).join('')}</div>`;const d=e.firstChild,f=()=>d.querySelectorAll('button').forEach(b=>b.classList.toggle('run',desks.some(x=>x.w.some(q=>q.id===b.dataset.app))));on('ws',f);f();
-   d.onpointermove=v=>{if(B.classList.contains('edit')||still)return;for(const b of d.children){const r=b.getBoundingClientRect(),q=e.vert?v.clientY-(r.top+r.height/2):v.clientX-(r.left+r.width/2),k=Math.max(0,1-Math.abs(q)/(r.width*2.2));b.style.transform=`scale(${1+k*.38}) translate(${e.vert?(e.edge==='left'?k*9:-k*9)+'px,0':'0,'+(e.edge==='top'?k*9:-k*9)+'px'})`}};d.onpointerleave=()=>{for(const b of d.children)b.style.transform=''}}},
+   // Where the icons rest is measured once per visit, so moving the mouse only costs one cheap step per frame.
+   let mid=null,wide=1,at=0,due=0;const grow=()=>{due=0;if(mid)[...d.children].forEach((b,i)=>{const k=Math.max(0,1-Math.abs(at-mid[i])/(wide*2.4)),s=k*k*(3-2*k),y=(e.edge==='left'||e.edge==='top'?1:-1)*s*11;b.style.transform=s?`translate(${e.vert?y+'px,0':'0,'+y+'px'}) scale(${1+s*.45})`:''})};
+   d.onpointermove=v=>{if(B.classList.contains('edit')||still)return;if(!mid){const o=d.getBoundingClientRect();wide=d.firstElementChild?.offsetWidth||1;mid=[...d.children].map(b=>e.vert?o.top+b.offsetTop-d.offsetTop+b.offsetHeight/2:o.left+b.offsetLeft-d.offsetLeft+b.offsetWidth/2)}at=e.vert?v.clientY:v.clientX;due||=requestAnimationFrame(grow)};
+   d.onpointerleave=()=>{mid=null;for(const b of d.children)b.style.transform=''};
+   d.addEventListener('click',v=>{const b=v.target.closest('button');if(b&&!still&&!B.classList.contains('edit'))b.firstElementChild.animate({transform:['none',e.vert?`translateX(${e.edge==='left'?'':'-'}35%)`:`translateY(${e.edge==='top'?'':'-'}35%)`,'none']},{duration:380,easing:'cubic-bezier(.3,0,.3,1)'})})}},
  clock:{n:'Clock',i:'clock',mk(e){e.style.fontWeight=700;e.dataset.act='panel';every(e,()=>e.innerHTML=e.vert?hm().slice(0,S.secs?3:2).join('<br>'):time())}},
  date:{n:'Date',i:'cal',mk(e){every(e,()=>e.textContent=e.vert?date({day:'numeric'})+' '+date({month:'short'}):date({weekday:'short',day:'numeric',month:'short'}))}},
  island:{n:'Island',i:'music',mk(e){e.classList.add('isl');e.innerHTML=`<b data-c></b><div class="shape art" data-a></div><span class="nm ell" data-t="n" style="max-width:11rem"></span><canvas class="mini nm"></canvas><span class="mv ell"></span>`;every(e,()=>e.querySelector('[data-c]').textContent=time());music(e);vis(e.querySelector('canvas'),'mirror');e.dataset.pop='music'}},

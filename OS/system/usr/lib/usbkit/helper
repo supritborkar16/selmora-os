@@ -34,7 +34,7 @@ async def guard(req, handler):
         raise r
     if not hmac.compare_digest(req.cookies.get('kit', ''), KEY):
         raise web.HTTPForbidden()
-    if (req.method != 'GET' or req.path == '/api/term') and req.headers.get('Origin') != SELF:
+    if (req.method != 'GET' or req.path in ('/api/term', '/api/alive')) and req.headers.get('Origin') != SELF:
         raise web.HTTPForbidden()
     try:
         r = await handler(req)
@@ -209,52 +209,132 @@ async def vault(req):
     return web.json_response({'state': vstate()})
 
 
-async def term(req):
-    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1 << 20); await ws.prepare(req)
-    cmd, cwd = ['bash'], HOME
-    if req.query.get('app') == 'claude':
-        ask = req.query.get('ask', '').strip()
-        cmd = ['/usr/local/bin/claude'] + ([' ' + ask if ask.startswith('-') else ask] if ask else [])
-        cwd = HOME / 'Projects'; cwd.mkdir(exist_ok=True)
-    me, you = pty.openpty(); os.set_blocking(me, False)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(('LIBGL', 'WLR'))} | {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
-    sh = await asyncio.create_subprocess_exec('setsid', '-c', *cmd, stdin=you, stdout=you, stderr=you, cwd=cwd, env=env)
-    os.close(you)
-    loop = asyncio.get_running_loop(); ready = asyncio.Event()
+SHELLS = {}      # shells by the name their window gave them, so a crashed page can pick them up again
+KEEP = 300       # seconds a shell waits for its window to come back
 
-    async def out():
-        loop.add_reader(me, ready.set)
+
+class Shell:
+    async def start(self, cmd, cwd):
+        self.me, you = pty.openpty(); os.set_blocking(self.me, False)
+        self.old, self.n, self.ws, self.end, self.ready = bytearray(), 0, None, None, asyncio.Event()
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('LIBGL', 'WLR'))} | {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
+        self.sh = await asyncio.create_subprocess_exec('setsid', '-c', *cmd, stdin=you, stdout=you, stderr=you, cwd=cwd, env=env)
+        os.close(you); self.job = asyncio.create_task(self.read())
+        return self
+
+    async def read(self):
+        me = self.me; loop = asyncio.get_running_loop(); loop.add_reader(me, self.ready.set)
         try:
             while True:
-                await ready.wait(); ready.clear()
+                await self.ready.wait(); self.ready.clear()
                 while True:
                     try: b = os.read(me, 65536)
                     except BlockingIOError: break
                     if not b: return
-                    await ws.send_bytes(b)
-        except (OSError, ConnectionError): pass   # the shell ended, or the window closed
+                    self.old += b; self.n += len(b); del self.old[:-200000]
+                    if self.ws is not None:   # an open line counts as "empty", so plain "if self.ws" is wrong
+                        ws = self.ws
+                        try: await ws.send_bytes(b)
+                        except (OSError, RuntimeError):   # the page is gone; the shell goes on
+                            if self.ws is ws: self.ws = None
+        except OSError: pass   # the shell ended
         finally:
-            loop.remove_reader(me); await ws.close()
+            loop.remove_reader(me); await self.stop()
 
-    async def put(b):
+    async def write(self, b):
         while b:
-            try: b = b[os.write(me, b):]
+            try: b = b[os.write(self.me, b):]
             except BlockingIOError: await asyncio.sleep(.01)
 
-    job = asyncio.create_task(out())
+    async def stop(self):
+        for k in [k for k, v in SHELLS.items() if v is self]: del SHELLS[k]
+        if self.end: self.end.cancel(); self.end = None
+        if self.me is None: return
+        me, self.me = self.me, None
+        if self.job is not asyncio.current_task(): self.job.cancel(); await asyncio.gather(self.job, return_exceptions=True)
+        os.close(me)
+        if self.sh.returncode is None:
+            try: os.killpg(self.sh.pid, signal.SIGHUP)
+            except ProcessLookupError: pass
+        if self.ws is not None: await self.ws.close()
+        await self.sh.wait()
+
+
+async def term(req):
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1 << 20); await ws.prepare(req)
+    n = req.query.get('id', '') or os.urandom(8).hex(); s = SHELLS.get(n)
+    if not s:
+        cmd, cwd = ['bash'], HOME
+        if req.query.get('app') == 'claude':
+            ask = req.query.get('ask', '').strip()
+            cmd = ['/usr/local/bin/claude'] + ([' ' + ask if ask.startswith('-') else ask] if ask else [])
+            cwd = HOME / 'Projects'; cwd.mkdir(exist_ok=True)
+        s = SHELLS[n] = await Shell().start(cmd, cwd)
+    if s.end: s.end.cancel(); s.end = None
+    sent = s.n; old = bytes(s.old)
+    if old: await ws.send_bytes(old)
+    await ws.send_str('live')      # what came before this is a repeat
+    while s.n > sent:              # what the shell said while the repeat was on its way
+        new = bytes(s.old[-(s.n - sent):]); sent = s.n
+        await ws.send_bytes(new)
+    s.ws = ws
     try:
         async for m in ws:
-            if m.type == WSMsgType.BINARY: await put(m.data)
+            if m.type == WSMsgType.BINARY: await s.write(m.data)
             elif m.type == WSMsgType.TEXT:
-                c, r = json.loads(m.data); fcntl.ioctl(me, termios.TIOCSWINSZ, struct.pack('HHHH', r, c, 0, 0))
-    except OSError: pass
-    finally:
-        job.cancel(); await asyncio.gather(job, return_exceptions=True); os.close(me)
-        if sh.returncode is None:
-            try: os.killpg(sh.pid, signal.SIGHUP)
-            except ProcessLookupError: pass
-        await sh.wait()
+                c, r = json.loads(m.data); fcntl.ioctl(s.me, termios.TIOCSWINSZ, struct.pack('HHHH', r, c, 0, 0))
+    except (OSError, TypeError): pass
+    if s.ws is ws:
+        s.ws = None
+        # 1000: the window was closed on purpose. Anything else: the page crashed, so wait for it.
+        if ws.close_code == 1000: await s.stop()
+        elif s.me is not None: s.end = asyncio.get_running_loop().call_later(KEEP, lambda: asyncio.create_task(s.stop()))
     return ws
+
+
+# The page keeps this line open and says which windows it has. If the line breaks and stays broken, the page
+# has crashed: the browser is started again (see "screen") and gets the list back.
+page, windows = None, '[]'
+
+
+def browser():
+    try: return int(os.readlink(HOME / '.usbkit/SingletonLock').rsplit('-', 1)[1])
+    except (OSError, ValueError, IndexError): return 0
+
+
+async def revive(pid):
+    await asyncio.sleep(4)
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        if page is not None or not pid or browser() != pid: return
+        try: os.kill(pid, sig)
+        except ProcessLookupError: return
+        await asyncio.sleep(3)
+
+
+async def alive(req):
+    global page, windows, rescue
+    ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1 << 16); await ws.prepare(req)
+    page = ws; pid = browser(); await ws.send_str(windows)
+    async for m in ws:
+        if m.type == WSMsgType.TEXT and page is ws: windows = m.data
+    if page is ws:
+        page = None; rescue = asyncio.create_task(revive(pid))
+    return ws
+
+
+async def nmcli(*a):
+    p = await asyncio.create_subprocess_exec('nmcli', *a, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    out, _ = await p.communicate()
+    return p.returncode, out.decode()
+
+
+async def wifi(req):
+    has = 'wifi' in (await nmcli('-t', '-f', 'TYPE', 'device'))[1].split()
+    if req.method == 'POST':
+        if not has: raise ValueError('Selmora found no Wi-Fi in this PC.')
+        if (await nmcli('radio', 'wifi', 'on' if (await req.json())['on'] else 'off'))[0]:
+            raise ValueError('The Wi-Fi switch did not work.')
+    return web.json_response({'on': has and (await nmcli('radio', 'wifi'))[1].strip() == 'enabled'})
 
 
 async def power(req):
@@ -270,5 +350,5 @@ async def home(req): return web.FileResponse(WEB / 'desktop.html')
 
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
-                web.get('/api/term', term), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.static('/', WEB)])
+                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.static('/', WEB)])
 web.run_app(app, sock=s, print=None, access_log=None)

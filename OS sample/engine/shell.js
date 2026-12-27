@@ -20,7 +20,7 @@ const COL=48,ROW=27,wEl={};
 const space=()=>{const g=S.gap;return{x:PAD.L+g,y:PAD.T+g,w:innerWidth-PAD.L-PAD.R-2*g,h:innerHeight-PAD.T-PAD.B-2*g}};
 const rectOf=o=>{const a=space();return{x:a.x+o.x/COL*a.w,y:a.y+o.y/ROW*a.h,w:o.w/COL*a.w,h:o.h/ROW*a.h}};
 function under(){const L=desks[cur].w.filter(w=>!w.fl||w.full||innerWidth<760).map(w=>w.r),h=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;if(B.classList.contains('side')){const w=23*rem()+S.gap*2;L.push({x:S.panel==='left'?0:innerWidth-PAD.R-w,y:0,w,h:innerHeight})}for(const o of S.widgets){const r=rectOf(o);wEl[o.id]?.e.classList.toggle('under',!B.classList.contains('edit')&&L.some(q=>h(q,r)))}}
-function place(e,o){const a=space();e.style.left=a.x+o.x/COL*a.w+'px';e.style.top=a.y+o.y/ROW*a.h+'px';e.style.width=o.w/COL*a.w+'px';e.style.height=o.h/ROW*a.h+'px';e.classList.toggle('up',o.y<4)}
+function place(e,o){const r=rectOf(o);slide(e,r,e.classList.contains('drag'));e.style.left=r.x+'px';e.style.top=r.y+'px';e.style.width=r.w+'px';e.style.height=r.h+'px';e.classList.toggle('up',o.y<4)}
 function widget(o,i=0){const e=el(`<div class="wg ${o.tone||'surface'}"><div class="${o.tone==='clear'?'':'box'}"></div></div>`);e.firstChild.style.setProperty('--dl',i*45+'ms');owned(e,()=>WG[o.t].mk(e.firstChild,o));return e}
 function drawWidgets(){
   const live=new Set();S.widgets.forEach((o,i)=>{const key=[o.t,o.v,o.tone].join();let c=wEl[o.id];
@@ -34,7 +34,8 @@ function drawSide(){const s=$('side');s.innerHTML='';S.panelW.forEach((t,i)=>{co
 const N=5,desks=Array.from({length:N},()=>{const d=el('<div class="desk"></div>');$('desks').append(d);return{d,w:[],on:null}});let cur=0,z=10;
 function area(){const a=space();if(innerWidth>900&&B.classList.contains('side')){a.w-=23*rem()+S.gap;if(S.panel==='left')a.x+=23*rem()+S.gap}return a}
 const rem=()=>parseFloat(getComputedStyle(R).fontSize);
-function put(w,r){w.r=r;w.e.style.width=r.w+'px';w.e.style.height=r.h+'px';if(!w.drag)w.e.style.transform=`translate3d(${r.x}px,${r.y}px,0)`}
+function put(w,r){w.r=r;const e=w.e,t=`translate3d(${r.x}px,${r.y}px,0)`;if(e.moved){const m=new DOMMatrix(e.style.transform);e.was={...e.was,x:m.e,y:m.f}}
+  if(!w.drag){slide(e,{...r},w.desk!==cur||e.classList.contains('drag'),t);e.moved=false;e.style.transform=t}e.style.width=r.w+'px';e.style.height=r.h+'px'}
 let was=null;
 function tile(){
   if(was!==S.tile){const f=S.tile==='float';if(was!==null&&(f||was==='float')){const A=area();desks.forEach(D=>D.w.forEach((w,i)=>{if(f&&!w.fl)w.r={x:A.x+40+i*34,y:A.y+30+i*30,w:A.w*.45,h:A.h*.55};w.fl=f||!!w.app.float}))}was=S.tile}
@@ -51,7 +52,7 @@ function tile(){
       else if(i===n-1)r={...a};
       else if(a.w>a.h*1.05){const W=(a.w-g)/2;r={...a,w:W};a={...a,x:a.x+W+g,w:W}}else{const H=(a.h-g)/2;r={...a,h:H};a={...a,y:a.y+H+g,h:H}}
       put(w,r)})});
-  under();lit();$('desks').style.transform=hz?`translateX(${-cur*100}%)`:`translateY(${-cur*100}%)`}
+  B.classList.toggle('work',desks[cur].w.length>0);under();lit();$('desks').style.transform=hz?`translateX(${-cur*100}%)`:`translateY(${-cur*100}%)`}
 const fitIn=(r,A)=>{const w=Math.min(r.w,A.w),h=Math.min(r.h,A.h);return{w,h,x:Math.max(A.x-w*.6,Math.min(A.x+A.w-w*.3,r.x)),y:Math.max(A.y,Math.min(A.y+A.h-50,r.y))}};
 function focus(w){const D=desks[cur];D.on=w||null;D.w.forEach(x=>x.e.classList.toggle('on',x===w));if(w)w.e.style.zIndex=++z;emit('ws')}
 function go(n){cur=Math.max(0,Math.min(N-1,n));tile();focus(desks[cur].on);if(S.zoom)$('wall').animate({transform:['scale(1)','scale(1.045)','scale(1)']},{duration:still?1:650,easing:'ease-in-out'})}
@@ -71,7 +72,7 @@ function full(w){if(!w)return;const v=!w.full;desks[w.desk].w.forEach(x=>x.full=
 function floatW(w){if(!w)return;w.fl=!w.fl;if(w.fl){const A=area();w.r={x:A.x+A.w*.25,y:A.y+A.h*.18,w:A.w*.5,h:A.h*.6}}tile();focus(w)}
 function track(e,mv,up){const x=e.clientX,y=e.clientY,t=e.currentTarget;e.preventDefault();e.stopPropagation();const f=v=>mv(v.clientX-x,v.clientY-y,v),u=v=>{removeEventListener('pointermove',f);removeEventListener('pointerup',u);removeEventListener('pointercancel',u);up?.(v)};addEventListener('pointermove',f);addEventListener('pointerup',u);addEventListener('pointercancel',u)}
 function drag(w,e){focus(w);const r={...w.r},Dk=desks[w.desk];let last=0;if(w.full)return;
-  track(e,(dx,dy,v)=>{if(!w.drag){if(Math.hypot(dx,dy)<6)return;w.drag=true;w.e.classList.add('drag')}w.e.style.transform=`translate3d(${r.x+dx}px,${r.y+dy}px,0)`;if(w.fl){w.r={...w.r,x:r.x+dx,y:r.y+dy};return}
+  track(e,(dx,dy,v)=>{if(!w.drag){if(Math.hypot(dx,dy)<6)return;w.drag=true;w.e.mv?.cancel();w.e.moved=true;w.e.classList.add('drag')}w.e.style.transform=`translate3d(${r.x+dx}px,${r.y+dy}px,0)`;if(w.fl){w.r={...w.r,x:r.x+dx,y:r.y+dy};return}
     const o=Dk.w.find(q=>q!==w&&!q.fl&&v.clientX>q.r.x&&v.clientX<q.r.x+q.r.w&&v.clientY>q.r.y&&v.clientY<q.r.y+q.r.h);if(o&&performance.now()-last>320){last=performance.now();const a=Dk.w.indexOf(w),b=Dk.w.indexOf(o);Dk.w[a]=o;Dk.w[b]=w;tile()}},
   ()=>{w.drag=false;w.e.classList.remove('drag');tile()})}
 function start(k,arg){if(k==='walls'&&!arg)return toggle('strip');for(let i=0;i<N&&!arg;i++){const w=desks[i].w.find(x=>x.id===k);if(w){if(w===desks[cur].on&&i===cur&&!B.classList.contains('launch'))return closeW(w);go(i);focus(w);return w}}return openW(k,{arg})}
@@ -209,6 +210,6 @@ addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e
   try{const o=await Promise.race([db('all'),wait(900).then(()=>[])]);WALLS.unshift(...o.filter(x=>x&&/^own\d+$/.test(x.id)&&/^data:image\//.test(x.src)&&/^data:image\//.test(x.th)))}catch{}
   const s=store.get('now');S=s?clean(s):pre('blossom');
   await Promise.all(WALLS.map(async x=>{try{thumbs[x.id]=await load(x.th);swatches(thumbs[x.id],x.id)}catch{}}));
-  colours();apply();drawLock($('lock'));requestAnimationFrame(loop);
+  colours();apply();drawLock($('lock'));kick();
   if(!store.get('seen')){await wait(1700);lock(false);await wait(1200);toast('Space: search. E: edit. Comma: settings.');store.set('seen',1)}else{await wait(500);lock(false)}
 })();

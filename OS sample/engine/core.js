@@ -121,8 +121,17 @@ const subs={};let OWN=null;const on=(k,f)=>{const s={f,o:OWN};(subs[k]||=[]).pus
 const emit=(k,...a)=>{const L=subs[k];if(!L)return;for(const s of[...L]){if(s.o){if(s.o.isConnected)s.was=1;else if(s.was){L.splice(L.indexOf(s),1);continue}}s.f(...a)}};
 let sig={};const changed=(k,v)=>{v=JSON.stringify(v);if(sig[k]===v)return false;sig[k]=v;return true};
 const PAD={T:0,B:0,L:0,R:0};
+// Moving things: the new place and size are set once, and the graphics card slides the finished picture there.
+// Letting the size itself change little by little would lay out everything inside again on every frame.
+function slide(e,to,off,at='none'){
+  const o=e.was,busy=e.mv?.playState==='running';e.was=to;
+  if(!o||o.x===to.x&&o.y===to.y&&o.w===to.w&&o.h===to.h)return;
+  let f=o;if(busy){const b=e.getBoundingClientRect(),p=e.parentNode.getBoundingClientRect(),k=p.width/(e.parentNode.offsetWidth||1)||1;f={x:(b.x-p.x)/k,y:(b.y-p.y)/k,w:b.width/k,h:b.height/k}}
+  e.mv?.cancel();const m=parseFloat(R.style.getPropertyValue('--m'))||0;if(off||still||m<2||!to.w||!to.h)return;
+  const s=` scale(${f.w/to.w},${f.h/to.h})`;
+  e.mv=e.animate([{transform:at==='none'?`translate(${f.x-to.x}px,${f.y-to.y}px)`+s:`translate3d(${f.x}px,${f.y}px,0)`+s},{transform:at}],{duration:m,easing:EASE[S.ease]||EASE.smooth})}
 function apply(){
-  const m=S.ease==='none'?0:(S.ease==='snappy'?230:S.ease==='spring'?760:480)*100/Math.max(25,S.speed),v={r:S.radius+'px',gap:S.gap+'px',bd:S.border+'px',solid:S.solid+'%',glass:S.glass+'px',scale:S.scale/100,font:S.font,head:S.head,m:m+'ms',mw:m*1.3+'ms',e:EASE[S.ease]||EASE.smooth,bar:S.barSize+'px','bg-gap':S.barGap+'px',bm:Math.min(S.gap,10)+'px',shape:shape(S.shape),lshape:shape(S.lockShape),dim:S.dim/100,fade:S.fade/100,wf:S.blur?`blur(${S.blur}px)`:'none',in:{pop:'pop',rise:'rise',fade:'fadein'}[S.open]||'pop'};
+  const m=S.ease==='none'?0:(S.ease==='snappy'?180:S.ease==='spring'?540:320)*100/Math.max(25,S.speed),v={r:S.radius+'px',gap:S.gap+'px',bd:S.border+'px',solid:S.solid+'%',glass:S.glass+'px',scale:S.scale/100,font:S.font,head:S.head,m:m+'ms',mw:m*1.3+'ms',e:EASE[S.ease]||EASE.smooth,bar:S.barSize+'px','bg-gap':S.barGap+'px',bm:Math.min(S.gap,10)+'px',shape:shape(S.shape),lshape:shape(S.lockShape),dim:S.dim/100,fade:S.fade/100,wf:S.blur?`blur(${S.blur}px)`:'none',in:{pop:'pop',rise:'rise',fade:'fadein'}[S.open]||'pop'};
   for(const k in v)if(changed('v'+k,v[k]))R.style.setProperty('--'+k,v[k]);
   B.className=B.className.replace(/\b(b-|icons-)\S+/g,'').trim();B.classList.add('b-'+S.barStyle,'icons-'+S.icons);
   for(const[c,x]of[['sh',S.shadow],['glass',S.glass>0],['hidebar',S.hide],['notitle',!S.titles]])B.classList.toggle(c,!!x);

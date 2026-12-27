@@ -2,6 +2,8 @@
 # After a rebuild: puts the new system in place but carries your files, settings and login over.
 set -euo pipefail
 cd /disk
+( cd new; sha256sum --quiet -c usbkit.sha256 ) || { echo "The new disk was damaged on its way out of Docker. Nothing was replaced. Build again."; exit 1; }
+rm new/usbkit.sha256
 if [ -f usbkit.qcow2 ] && [ "${FRESH:-0}" != 1 ]; then
   qemu-img convert -O raw usbkit.qcow2 /tmp/old.img; qemu-img convert -O raw new/usbkit.qcow2 /tmp/new.img
   part() { sfdisk -J "$1" | python3 -c 'import json,sys;p=json.load(sys.stdin)["partitiontable"]["partitions"][2];assert p["name"]=="persistence";print(p["start"],p["size"])'; }

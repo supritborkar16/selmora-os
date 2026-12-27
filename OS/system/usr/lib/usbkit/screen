@@ -1,0 +1,11 @@
+#!/bin/sh
+# The desktop's browser. If it ever stops, it starts again; terminals keep running behind it meanwhile.
+D=/home/kit/.usbkit
+while :; do
+  rm -f "$D/SingletonLock" "$D/SingletonSocket" "$D/SingletonCookie"
+  # --app: a window without tabs, so keys like Ctrl+W go to the desktop and cannot close it.
+  /usr/bin/chromium --kiosk --app="http://127.0.0.1:7070/?k=$USBKIT_KEY" --ozone-platform=wayland --user-data-dir="$D" \
+    --force-dark-mode --no-first-run --noerrdialogs --hide-crash-restore-bubble --password-store=basic --disable-features=Translate \
+    --overscroll-history-navigation=0 --disable-pinch $T
+  sleep .5
+done

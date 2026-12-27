@@ -15,11 +15,46 @@ WG.storage.mk=(e,o)=>{
 
 // ---------- Shut down
 APPS.power={n:'Power',i:'power',info:'Shut down or restart',float:true,make(b,w){
-  b.innerHTML=`<div style="height:100%;display:grid;place-content:center;gap:1.2rem;text-align:center"><p>Your settings and files are saved on the stick.</p><div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn" data-k="off">${ic('power')}Shut down</button><button class="btn q" data-k="restart">Restart</button><button class="btn q" data-k="lock">${ic('lock')}Lock</button></div></div>`;
+  const ask=()=>{b.innerHTML=`<div style="height:100%;display:grid;place-content:center;gap:1.2rem;text-align:center"><p>Your settings and files are saved on the stick.</p><div class="row" style="justify-content:center;flex-wrap:wrap"><button class="btn" data-k="off">${ic('power')}Shut down</button><button class="btn q" data-k="restart">Restart</button><button class="btn q" data-k="lock">${ic('lock')}Lock</button></div></div>`};ask();
   b.onclick=e=>{const k=e.target.closest('[data-k]')?.dataset.k;if(!k)return;if(k==='lock'){closeW(w);return lock(true)}
-    toast(k==='off'?'Shutting down. Pull the stick out when the screen is off.':'Restarting.');setTimeout(()=>API('power',{op:k}).catch(x=>toast(x.message)),700)}}};
+    b.innerHTML=`<p role="status" style="height:100%;display:grid;place-content:center;text-align:center">${k==='off'?'Shutting down. Pull the stick out when the screen is off.':'Restarting.'}</p>`;
+    API('power',{op:k}).catch(x=>{ask();toast(x.message)})};
+  // Enter shuts down and the arrows choose. A key still held down from Search must not count as a yes.
+  b.onkeydown=e=>{if(e.repeat)return e.preventDefault();const L=[...b.querySelectorAll('[data-k]')],i=L.indexOf(document.activeElement);if(/^Arrow/.test(e.key)&&L.length){e.preventDefault();e.stopPropagation();L[(i+(/Right|Down/.test(e.key)?1:-1)+L.length)%L.length].focus()}};
+  setTimeout(()=>{if(!B.classList.contains('locked')&&desks[cur].on===w)b.querySelector('[data-k]')?.focus()},80)}};
 APPC.power=[10,'#c0504d'];BASE.pins.push('power');
 BL.power={n:'Power',i:'power',mk(e){e.innerHTML=ic('power');e.dataset.app='power'}};
+// Every layout needs a way to shut down. These two have no dock, and an older saved dock gets the icon once.
+for(const k of['terminal','zen'])LAYOUTS[k].s.bars.top[2].push('power');
+if(!store.get('power')){const s=store.get('now');if(Array.isArray(s?.pins)&&!s.pins.includes('power')){s.pins.push('power');store.set('now',s)}store.set('power',1)}
+// Enter opens a terminal, but only on an empty desktop. With a window open it means "yes" to that window.
+addEventListener('keydown',e=>{const w=desks[cur].on;
+  if(e.key!=='Enter'||e.ctrlKey||e.altKey||e.shiftKey||!w||S.keys.term!=='Enter'||rec||['locked','launch','edit'].some(c=>B.classList.contains(c))||e.target.closest?.('button,[role=button],input,textarea'))return;
+  e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)w.e.querySelector('.body button,.body input,.body textarea')?.focus()},true);
+
+// ---------- Switches. Only the ones that do something are here.
+WG.toggles.mk=e=>{const L=[['wifi','wifi','Wi-Fi'],['night','moon','Night light'],['dark','sun','Dark'],['lock','lock','Lock'],['power','power','Power']];
+  e.innerHTML=`<div class="in"><div class="tg">${L.map(([k,i,n])=>`<button data-k="${k}">${ic(i)}<span class="ell">${n}</span></button>`).join('')}</div></div>`;
+  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='dark'?dark:!!Q[b.dataset.k])),net=r=>r.then(s=>{Q.wifi=s.on;emit('q')});
+  f();on('set',f);on('q',f);net(API('wifi')).catch(()=>{Q.wifi=false;f()});
+  e.onclick=v=>{const k=v.target.closest('[data-k]')?.dataset.k;if(!k)return;if(k==='lock')return lock(true);if(k==='power')return start('power');if(k==='dark')return set({mode:dark?'light':'dark'});
+    if(k==='wifi')return net(API('wifi',{on:!Q.wifi})).catch(x=>toast(x.message));Q.night=!Q.night;$('warm').style.opacity=Q.night?.17:0;emit('q')}};
+
+// ---------- Music: the songs in your Music folder.
+const NONE=['No songs yet','Put songs in your Music folder',0,'w24'];M.list=[NONE];M.i=0;M.pos=0;M.on=false;
+const finds=async(p='Music',deep=2)=>{const{items}=await API('ls?p='+encodeURIComponent(p)),out=[];for(const f of items){const q=p+'/'+f.n;if(f.dir){if(deep)out.push(...await finds(q,deep-1))}else if(KIND(f.n)==='song')out.push([f.n.replace(/\.\w+$/,''),p.split('/').slice(1).pop()||'Your song',0,rand(WALLS).id,'/api/raw?p='+encodeURIComponent(q)])}return out};
+const scan=async()=>{const L=await finds().catch(()=>[]);if(!L.length||M.list[0]!==NONE)return false;M.list=L;M.i=0;emit('music');return true};
+{const go=play,make=sound;
+ play=(i=M.i,on=true)=>{if(M.list[0]!==NONE)return go(i,on);scan().then(ok=>ok?go(0):toast('Put songs in your Music folder, then press play.'))};
+ sound=()=>{M.au?.pause();make();M.au.onloadedmetadata=()=>{song()[2]=M.au.duration;emit('music')}}}
+setTimeout(scan,2500);
+
+// ---------- Backup is not built yet. It must never look as if anything was saved.
+BK.on=false;BK.got=0;
+APPS.backup.make=b=>{b.innerHTML='<div style="height:100%;display:grid;place-content:center;gap:.6rem;text-align:center"><b style="font-size:1.35rem">PC backup is not ready yet</b><p class="dm" style="max-width:26rem">Selmora cannot copy files from this PC so far. Nothing has been backed up.</p></div>'};
+WG.backup.mk=e=>{e.innerHTML=pill('save','x','PC backup');e.querySelector('[data-x]').textContent='Not ready'};
+BL.backup.mk=e=>{e.innerHTML=ic('save');e.dataset.app='backup'};
+if(!store.get('tasks'))store.set('tasks',T().map(t=>[t[0],0]));
 
 // ---------- Terminal: a real shell. xterm.js draws it, in the desktop's own colours.
 const px=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
@@ -30,7 +65,9 @@ const inks=()=>{const l=dark?.8:.5,k=(h,c=.12)=>hex(`oklch(${l} ${c} ${h})`),b=(
 // "kit wall forest" in the shell reaches the desktop through here. Only looks can be changed.
 const KIT={wall:a=>{const x=a?WALLS.find(q=>q.n.toLowerCase().includes(a.toLowerCase())):rand(WALLS);x?set({wall:x.id}):toast('No wallpaper with that name.')},
   layout:a=>Object.hasOwn(LAYOUTS,a)?use(a):toast('Choose one: '+Object.keys(LAYOUTS).join(', ')),colour:a=>/^#[0-9a-f]{6}$/i.test(a)?set({src:'custom',seed:a}):set({src:'wall'}),shuffle:()=>shuffle(),mode:()=>set({mode:dark?'light':'dark'}),undo:()=>undo()};
-APPS.term.make=(b,w)=>shell(b,w);
+// Every shell has a name, so after a crash its window finds it again.
+let given='';const named=w=>{w.sid=given||crypto.randomUUID();given=''};
+APPS.term.make=(b,w)=>{named(w);shell(b,w)};
 function shell(b,w,ask=''){
   b.classList.add('mono');b.style.overflow='hidden';b.innerHTML='<div style="height:100%"></div>';const box=b.firstChild;
   const t=new Terminal({fontFamily:'"Cascadia Mono",monospace',fontSize:15,lineHeight:1.15,cursorBlink:!still,cursorStyle:'bar',cursorWidth:2,allowTransparency:true,scrollback:5000,theme:inks()}),fit=new FitAddon.FitAddon();
@@ -41,21 +78,27 @@ function shell(b,w,ask=''){
     if(e.ctrlKey&&e.shiftKey&&e.code==='KeyV')return false;                         // the browser pastes
     return true});
   box.addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.code==='Space'))e.stopPropagation()});  // keys typed here are not desktop shortcuts
-  t.parser.registerOscHandler(777,d=>{const[k,c,...a]=d.split(';');if(k==='kit'&&Object.hasOwn(KIT,c))KIT[c](a.join(';'));return true});
-  const ws=new WebSocket(`ws://${location.host}/api/term${ask}`),enc=new TextEncoder();ws.binaryType='arraybuffer';
-  const send=d=>ws.readyState===1&&ws.send(d),dims=()=>send(JSON.stringify([t.cols,t.rows]));
-  ws.onopen=()=>{fit.fit();dims()};ws.onmessage=e=>t.write(new Uint8Array(e.data));
+  t.parser.registerOscHandler(777,d=>{const[k,c,...a]=d.split(';');if(live1&&k==='kit'&&Object.hasOwn(KIT,c))KIT[c](a.join(';'));return true});
+  const ws=new WebSocket(`ws://${location.host}/api/term?id=${w.sid}${ask}`),enc=new TextEncoder();ws.binaryType='arraybuffer';
+  let live1=false;const send=d=>ws.readyState===1&&ws.send(d),dims=()=>send(JSON.stringify([t.cols,t.rows]));
+  ws.onopen=()=>{fit.fit();dims()};ws.onmessage=e=>{if(typeof e.data==='string')t.write('',()=>live1=true);else t.write(new Uint8Array(e.data))};
   ws.onclose=()=>{if(b.isConnected)closeW(w)};
-  t.onData(d=>send(enc.encode(d)));t.onBinary(d=>send(Uint8Array.from(d,c=>c.charCodeAt(0))));t.onResize(dims);
+  t.onData(d=>live1&&send(enc.encode(d)));t.onBinary(d=>live1&&send(Uint8Array.from(d,c=>c.charCodeAt(0))));t.onResize(dims);
   let h;const ro=new ResizeObserver(()=>{clearTimeout(h);h=setTimeout(()=>b.isConnected&&fit.fit(),90)});ro.observe(box);
   on('set',()=>setTimeout(()=>{if(b.isConnected)t.options.theme=inks()}));
-  const end=setInterval(()=>{if(!b.isConnected){clearInterval(end);ro.disconnect();ws.close();t.dispose()}},500);
+  const end=setInterval(()=>{if(!b.isConnected){clearInterval(end);ro.disconnect();ws.close(1000);t.dispose()}},500);
   b.onclick=()=>t.focus();setTimeout(()=>{if(!B.classList.contains('locked')&&b.isConnected&&desks[cur].on===w)t.focus()},80)}
+
+// The first terminal is slow to open because its font and code are still cold. Warm them up once, out of sight.
+setTimeout(()=>requestIdleCallback(()=>document.fonts.load('15px "Cascadia Mono"').catch(()=>{}).then(()=>{
+  const h=el('<div class="mono" style="position:fixed;left:-9999px;width:600px;height:300px"></div>');B.append(h);const t=new Terminal({fontFamily:'"Cascadia Mono",monospace',fontSize:15,lineHeight:1.15,allowTransparency:true,theme:inks()});
+  t.open(h);t.write('kit',()=>setTimeout(()=>{t.dispose();h.remove()},200))}),{timeout:4000}),1500);
 
 // ---------- Claude: the real Claude Code. Your login lives in a locked area that opens with your password.
 APPS.claude.info='Ask, find, build';
 APPS.claude.make=(b,w)=>{
-  const go=()=>shell(b,w,'?app=claude'+(w.arg?'&ask='+encodeURIComponent(w.arg):''));
+  named(w);
+  const go=()=>shell(b,w,'&app=claude'+(w.arg?'&ask='+encodeURIComponent(w.arg):''));
   const card=(title,text,fields,btn,ok,more='')=>{b.innerHTML=`<form style="min-height:100%;display:grid;place-content:center;justify-items:center;gap:.9rem;text-align:center"><div class="shape" style="width:4.2rem;height:4.2rem;background:var(--p);color:var(--op);display:grid;place-items:center;font-size:1.7rem">${ic('spark')}</div><b style="font-size:1.35rem">${title}</b><p class="dm" style="max-width:26rem">${text}</p>${fields.map(f=>`<input class="field" type="password" placeholder="${f}" aria-label="${f}" autocomplete="off" style="width:min(22rem,80%)">`).join('')}<p data-err role="alert" style="min-height:1.4em;color:var(--t)"></p><div class="row"><button class="btn">${btn}</button>${more}</div></form>`;
     const f=b.firstChild,i=[...f.querySelectorAll('input')],er=f.querySelector('[data-err]'),bt=f.querySelector('.btn');
     f.onsubmit=async e=>{e.preventDefault();if(bt.disabled)return;bt.disabled=true;er.textContent='';try{await ok(...i.map(x=>x.value))}catch(x){er.textContent=x.message;i.forEach(q=>q.value='');i[0]?.focus()}bt.disabled=false};
@@ -121,3 +164,15 @@ addEventListener('contextmenu',e=>{if(!e.target.closest('input,textarea'))e.prev
 
 // Search fades in, and a box that is still hidden cannot take the keyboard: keep trying until it does.
 new MutationObserver(()=>{const f=n=>{if(n&&B.classList.contains('launch')&&document.activeElement!==$('q')){$('q').focus();requestAnimationFrame(()=>f(n-1))}};f(40)}).observe(B,{attributeFilter:['class']});
+
+// ---------- After a crash: the helper remembers which windows were open, and gives them back.
+(async()=>{
+  while(B.classList.contains('locked')||typeof S!=='object')await wait(100);
+  let told='';const list=()=>JSON.stringify({cur,w:desks.flatMap((d,i)=>d.w.map(w=>({id:w.id,desk:i,fl:!!w.fl,full:!!w.full,r:w.r,sid:w.sid,on:d.on===w})))});
+  const join=first=>{const ws=new WebSocket(`ws://${location.host}/api/alive`);let t;
+    ws.onmessage=e=>{const o=JSON.parse(e.data);if(first&&o.w?.length){
+        for(const x of o.w){if(!APPS[x.id])continue;given=x.sid||'';const w=openW(x.id,{desk:x.desk,fl:x.fl});given='';w.r=x.r;w.full=x.full}
+        cur=o.cur||0;tile();for(const[i,d]of desks.entries()){const k=o.w.filter(x=>x.desk===i).findIndex(x=>x.on);if(d.w[k])d.on=d.w[k]}focus(desks[cur].on);toast('The desktop restarted. Your windows are back.')}
+      first=false;t=setInterval(()=>{const n=list();if(n!==told){told=n;ws.send(n)}},1000)};
+    ws.onclose=()=>{clearInterval(t);told='';setTimeout(()=>join(first),1000)}};
+  join(true)})();

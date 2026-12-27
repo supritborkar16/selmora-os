@@ -84,8 +84,10 @@ kit fetch             # about this system
 | Terminal, files, system numbers, shut down | ✅ Works |
 | Claude Code, with its login locked by your password | ✅ Works up to the sign-in page, not tested past it |
 | Files and settings kept after a restart or rebuild | ✅ Works |
-| PC backup | 🎨 Example only, next to be built |
-| Weather, Wi-Fi switches, built-in song list | 🎨 Example only |
+| PC backup | Not built yet, and the app says so. Next to be built |
+| Songs from your Music folder | ✅ Works |
+| Wi-Fi on and off | ⏳ Built, not tried on a PC with Wi-Fi. Joining a new network is not built yet |
+| Weather | 🎨 Example only |
 | Starting a real PC from a USB stick | ⏳ Not tried yet |
 
 ## Build it
