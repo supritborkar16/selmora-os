@@ -1,0 +1,2 @@
+# In a virtual machine the PC outside tells its battery level here. The desktop may read it.
+SUBSYSTEM=="virtio-ports", ATTR{name}=="selmora.battery", OWNER="kit", MODE="0400"

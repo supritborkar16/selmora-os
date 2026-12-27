@@ -153,6 +153,27 @@ def read(p, d=None):
     except OSError: return d
 
 
+PIPE, pipe, told = '/dev/virtio-ports/selmora.battery', None, None
+
+
+def battery():
+    """Percent and plugged in. None when this PC has no battery."""
+    global pipe, told
+    for p in Path('/sys/class/power_supply').glob('*'):
+        # "Device" is the battery of a mouse or keyboard, not of this PC.
+        if read(p / 'type') == 'Battery' and read(p / 'scope') != 'Device' and read(p / 'capacity'):
+            return int(read(p / 'capacity')), read(p / 'status') != 'Discharging'
+    # A virtual machine has no battery of its own: the PC around it sends lines like "87 1" (see vm/battery.ps1).
+    try:
+        if pipe is None: pipe = os.open(PIPE, os.O_RDONLY | os.O_NONBLOCK)
+        while b := os.read(pipe, 4096):
+            for x in b.decode().splitlines():
+                x = x.split()
+                if len(x) == 2: told = min(100, int(x[0])), x[1] == '1'
+    except (OSError, ValueError): pass   # nothing new, or no such line
+    return told
+
+
 async def stats(req):
     c = [int(x) for x in read('/proc/stat').split('\n')[0].split()[1:9]]
     tot, idle = sum(c), c[3] + c[4]
@@ -160,12 +181,11 @@ async def stats(req):
     m = {k: int(v.split()[0]) for k, v in (x.split(':') for x in read('/proc/meminfo').split('\n'))}
     v = os.statvfs(HOME)
     tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
-    bat = next((p for p in Path('/sys/class/power_supply').glob('BAT*')), None)
+    bat = battery()
     return web.json_response({
         'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
         'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
-        'bat': int(read(bat / 'capacity', 100)) if bat else None,
-        'plug': read(bat / 'status') != 'Discharging' if bat else True})
+        'bat': bat[0] if bat else None, 'plug': bat[1] if bat else True})
 
 
 def vstate():
@@ -207,6 +227,25 @@ async def vault(req):
         if r: raise ValueError('The locked area did not open.')
         (OPEN / 'claude').mkdir(mode=0o700, exist_ok=True)
     return web.json_response({'state': vstate()})
+
+
+PROGRAMS = {'brave': 'brave-browser', 'spotify': 'spotify'}
+
+
+async def program(req):
+    """Opens Brave or Spotify above the desktop, or puts them out of sight."""
+    d = await req.json(); env = {'WAYLAND_DISPLAY': 'wayland-0'} | os.environ
+    if d['op'] == 'hide':
+        for a in PROGRAMS.values():
+            await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'minimize', 'app_id:' + a, env=env)).wait()
+        # The keyboard goes back to the desktop, or "press any key" on the lock screen would not hear a key.
+        await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'focus', 'app_id:chrome-127.0.0.1__-Default', env=env)).wait()
+        return web.json_response({})
+    if d['n'] not in PROGRAMS: raise ValueError('Unknown program.')
+    if vstate() != 'open': raise ValueError('Unlock it with your password first.')
+    p = await asyncio.create_subprocess_exec('/usr/lib/usbkit/open', d['n'], env=env)
+    if await p.wait(): raise ValueError('It did not open. Try again.')
+    return web.json_response({})
 
 
 SHELLS = {}      # shells by the name their window gave them, so a crashed page can pick them up again
@@ -322,19 +361,61 @@ async def alive(req):
     return ws
 
 
+async def run(*a, say=None):
+    p = await asyncio.create_subprocess_exec(*a, stdin=asyncio.subprocess.DEVNULL if say is None else asyncio.subprocess.PIPE,
+                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    out, _ = await p.communicate(None if say is None else say.encode())
+    return p.returncode, out.decode(errors='replace')
+
+
+async def sound(req):
+    """The loudness of the whole system, the same one the volume keys change."""
+    if req.method == 'POST':
+        d = await req.json()
+        if 'vol' in d: await run('wpctl', 'set-volume', '@DEFAULT_AUDIO_SINK@', f"{max(0, min(100, int(d['vol'])))}%")
+        if 'mute' in d: await run('wpctl', 'set-mute', '@DEFAULT_AUDIO_SINK@', '1' if d['mute'] else '0')
+    r, out = await run('wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@')
+    x = out.split()
+    if r or len(x) < 2: return web.json_response({'ok': False, 'vol': 0, 'mute': False})
+    return web.json_response({'ok': True, 'vol': round(float(x[1]) * 100), 'mute': '[MUTED]' in x})
+
+
 async def nmcli(*a):
-    p = await asyncio.create_subprocess_exec('nmcli', *a, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-    out, _ = await p.communicate()
-    return p.returncode, out.decode()
+    return await run('nmcli', *a)
 
 
 async def wifi(req):
-    has = 'wifi' in (await nmcli('-t', '-f', 'TYPE', 'device'))[1].split()
+    dev = (await nmcli('-t', '-f', 'TYPE,STATE', 'device'))[1].split('\n')
+    has = any(x.startswith('wifi:') for x in dev)
+    known = [x.split(':', 1)[1] for x in (await nmcli('-t', '-e', 'no', '-f', 'TYPE,NAME', 'connection'))[1].split('\n') if x.startswith('802-11-wireless:')]
     if req.method == 'POST':
         if not has: raise ValueError('Selmora found no Wi-Fi in this PC.')
-        if (await nmcli('radio', 'wifi', 'on' if (await req.json())['on'] else 'off'))[0]:
+        d = await req.json()
+        if 'join' in d:
+            n, pw = d['join'], d.get('pw')
+            if not n or n.startswith('-') or (pw and ('\n' in pw or '\r' in pw)): raise ValueError('That cannot be used.')
+            if pw and n in known: await nmcli('connection', 'delete', 'id', n)   # its old password was wrong
+            # The password goes in through a pipe, never on a command line where other programs could see it.
+            if (await run('nmcli', '--ask', '-w', '30', 'device', 'wifi', 'connect', n, say=pw + '\n' if pw else ''))[0]:
+                if pw or n not in known: await nmcli('connection', 'delete', 'id', n)   # do not keep a password that failed
+                raise ValueError('It did not connect. Check the password.' if pw else 'It did not connect.')
+            known.append(n)
+        elif 'leave' in d:
+            if (await nmcli('connection', 'down', 'id', d['leave']))[0]: raise ValueError('It is still connected.')
+        elif (await nmcli('radio', 'wifi', 'on' if d['on'] else 'off'))[0]:
             raise ValueError('The Wi-Fi switch did not work.')
-    return web.json_response({'on': has and (await nmcli('radio', 'wifi'))[1].strip() == 'enabled'})
+    on = has and (await nmcli('radio', 'wifi'))[1].strip() == 'enabled'
+    nets = {}
+    if on:
+        out = (await nmcli('-t', '-e', 'no', '-f', 'IN-USE,SIGNAL,SECURITY,SSID', 'device', 'wifi', 'list', '--rescan', 'auto' if 'scan' in req.query else 'no'))[1]
+        for x in out.split('\n'):
+            x = x.split(':', 3)
+            if len(x) < 4 or not x[3]: continue
+            q = {'n': x[3], 'on': x[0] == '*', 'sig': int(x[1] or 0), 'lock': bool(x[2]), 'work': '802.1X' in x[2], 'known': x[3] in known}
+            old = nets.get(x[3])   # one name can come from several boxes: keep the one in use, then the strongest
+            if not old or (q['on'], q['sig']) > (old['on'], old['sig']): nets[x[3]] = q
+    return web.json_response({'on': on, 'has': has, 'wired': 'ethernet:connected' in dev,
+                              'nets': sorted(nets.values(), key=lambda q: (not q['on'], -q['sig']))[:30]})
 
 
 async def power(req):
@@ -350,5 +431,5 @@ async def home(req): return web.FileResponse(WEB / 'desktop.html')
 
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
-                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.static('/', WEB)])
+                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.get('/api/sound', sound), web.post('/api/sound', sound), web.static('/', WEB)])
 web.run_app(app, sock=s, print=None, access_log=None)

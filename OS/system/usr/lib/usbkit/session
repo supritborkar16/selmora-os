@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens the desktop full screen: cage shows one window and nothing else.
+# Opens the desktop full screen. labwc keeps it at the back, so other programs open above it.
 D=/home/kit/.usbkit; mkdir -p "$D"
 # A PC switched off without warning leaves these locks behind.
 rm -f "$D/SingletonLock" "$D/SingletonSocket" "$D/SingletonCookie"
@@ -14,6 +14,9 @@ export XCURSOR_THEME=DMZ-White XCURSOR_SIZE=24
 [ -e /dev/dri/renderD128 ] || export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 T=
 [ -e /dev/virtio-ports/usbkit.test ] && systemd-detect-virt -q --vm && T='--remote-debugging-port=9222 --remote-allow-origins=*'
+# When a program is closed or put away, no window has the keyboard. Give it back to the desktop.
+( export WAYLAND_DISPLAY=wayland-0; while sleep 1; do
+    wlrctl toplevel find state:focused || wlrctl toplevel focus app_id:chrome-127.0.0.1__-Default; done ) >/dev/null 2>&1 &
 for i in $(seq 100); do [ -e "$READY" ] && break; sleep .05; done
 export USBKIT_KEY T
-exec cage -d -- /usr/lib/usbkit/screen
+exec labwc -S /usr/lib/usbkit/screen

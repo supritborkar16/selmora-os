@@ -10,13 +10,28 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && echo 'deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main' > /etc/apt/sources.list.d/claude-code.list \
  && apt-get update && cd /tmp && apt-get download claude-code && mv claude-code_*.deb /claude-code.deb
 
+# Brave and Spotify, each straight from its maker and checked against the keys they publish.
+FROM debian:trixie-slim AS brave
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
+ && curl -fsSL https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg -o /etc/apt/keyrings/brave.gpg \
+ && test "$(gpg --show-keys --with-colons /etc/apt/keyrings/brave.gpg | awk -F: '$1=="pub"{p=1} $1=="fpr"&&p{print $10;p=0}' | sort | tr '\n' ' ')" = "47D32A74E9A9E013A4B4926C68D513D36A73CD96 B2A3DCA350E67256740DF904DE4EC67BE4B0DCA0 DBF1A116C220B8C7164F98230686B78420038257 " \
+ && echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/brave.gpg] https://brave-browser-apt-release.s3.brave.com stable main' > /etc/apt/sources.list.d/brave.list \
+ && apt-get update && cd /tmp && apt-get download brave-browser brave-keyring && mkdir /debs && mv brave-*.deb /debs/
+
+FROM debian:trixie-slim AS spotify
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
+ && curl -fsSL https://download.spotify.com/debian/pubkey_5384CE82BA52C83A.asc -o /etc/apt/keyrings/spotify.asc \
+ && test "$(gpg --show-keys --with-colons /etc/apt/keyrings/spotify.asc | awk -F: '$1=="fpr"{print $10}')" = E1096BCBFF6D418796DE78515384CE82BA52C83A \
+ && echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/spotify.asc] https://repository.spotify.com stable non-free' > /etc/apt/sources.list.d/spotify.list \
+ && apt-get update && cd /tmp && apt-get download spotify-client && mv spotify-client_*.deb /spotify.deb
+
 FROM debian:trixie-slim AS root
 ENV DEBIAN_FRONTEND=noninteractive
 RUN printf 'Acquire::Languages "none";\nAPT::Install-Recommends "false";\n' > /etc/apt/apt.conf.d/90small \
  && apt-get update && apt-get install -y \
     systemd systemd-sysv systemd-timesyncd libpam-systemd dbus dbus-user-session polkitd udev kmod \
     initramfs-tools live-boot live-boot-initramfs-tools zstd linux-image-amd64 \
-    cage chromium libgl1-mesa-dri libegl1 libgles2 fontconfig dmz-cursor-theme \
+    chromium libgl1-mesa-dri libegl1 libgles2 fontconfig dmz-cursor-theme \
     network-manager wpasupplicant ca-certificates curl iproute2 tzdata \
     fonts-noto-core fonts-noto-color-emoji fonts-cascadia-code \
  && apt-get distclean
@@ -25,7 +40,7 @@ ARG FIRMWARE=0
 RUN if [ "$FIRMWARE" = 1 ]; then \
       sed -i 's/^Components: main$/Components: main non-free-firmware/' /etc/apt/sources.list.d/debian.sources \
       && apt-get update && apt-get install -y firmware-iwlwifi firmware-realtek firmware-atheros firmware-mediatek \
-         firmware-brcm80211 firmware-amd-graphics firmware-intel-graphics firmware-misc-nonfree amd64-microcode intel-microcode \
+         firmware-brcm80211 firmware-amd-graphics firmware-intel-graphics firmware-misc-nonfree firmware-sof-signed amd64-microcode intel-microcode \
       && apt-get distclean; fi
 # For the terminal and files. node-xterm is only two script files, so it is unpacked, not installed.
 RUN apt-get update && apt-get install -y python3 python3-aiohttp procps nano less bash-completion \
@@ -35,12 +50,20 @@ RUN apt-get update && apt-get install -y python3 python3-aiohttp procps nano les
 # gocryptfs locks the login with a password; fuse3 lets it do that without administrator rights.
 RUN apt-get update && apt-get install -y gocryptfs fuse3 git && apt-get distclean
 RUN --mount=from=claude,source=/claude-code.deb,target=/tmp/claude-code.deb dpkg -i /tmp/claude-code.deb && test -x /usr/bin/claude
+# labwc puts app windows above the desktop, wlrctl brings them forward, pipewire is the sound.
+RUN apt-get update && apt-get install -y labwc wlrctl pipewire pipewire-pulse pipewire-alsa wireplumber alsa-ucm-conf alsa-topology-conf && apt-get distclean
+# The system is read-only, so the update sources and jobs these packages add have no use here.
+RUN --mount=from=brave,source=/debs,target=/tmp/brave --mount=from=spotify,source=/spotify.deb,target=/tmp/spotify.deb \
+    apt-get update && apt-get install -y /tmp/brave/*.deb /tmp/spotify.deb && apt-get distclean \
+ && rm -f /etc/apt/sources.list.d/brave* /etc/apt/sources.list.d/spotify* /etc/cron.daily/brave* \
+ && test -x /usr/bin/brave-browser && test -x /usr/bin/spotify
 COPY OS/fonts/*.ttf /usr/share/fonts/truetype/usbkit/
 COPY OS/system/ /
-RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/skel/.bashrc /opt/usbkit/engine/* \
+RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \
  && chmod 755 /usr/lib/usbkit/* /usr/local/bin/* \
+ && sed -i -E 's#^Exec=/usr/bin/brave-browser-stable( --incognito)?#Exec=/usr/lib/usbkit/open#' /usr/share/applications/*rave*.desktop \
  && mkdir -p /etc/skel/Documents /etc/skel/Pictures /etc/skel/Music /etc/skel/Projects \
- && useradd -m -u 1000 -s /bin/bash -G video,audio,input,render kit && passwd -l kit && passwd -l root \
+ && useradd -m -u 1000 -s /bin/bash -G video,audio,input,render,netdev kit && passwd -l kit && passwd -l root \
  && systemctl set-default graphical.target \
  && systemctl enable kiosk.service usbkit-test.service NetworkManager systemd-timesyncd \
  && systemctl disable NetworkManager-wait-online.service \

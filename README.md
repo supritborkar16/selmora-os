@@ -57,7 +57,7 @@ The seventh is **Zen**: light, with snow and a single thin clock.
 | Key | Does | Key | Does |
 | :---: | --- | :---: | --- |
 | <kbd>Space</kbd> | Search | <kbd>1</kbd> to <kbd>5</kbd> | Switch desktop |
-| <kbd>Enter</kbd> | Terminal | <kbd>Tab</kbd> | See all desktops |
+| <kbd>Enter</kbd> | Terminal, on an empty desktop | <kbd>Tab</kbd> | See all desktops |
 | <kbd>C</kbd> | Claude | <kbd>F</kbd> | Window full screen |
 | <kbd>W</kbd> | Wallpapers | <kbd>V</kbd> | Float a window |
 | <kbd>E</kbd> | Edit the desktop | <kbd>Q</kbd> | Close a window |
@@ -66,6 +66,8 @@ The seventh is **Zen**: light, with snow and a single thin clock.
 | <kbd>S</kbd> | Side panel | <kbd>L</kbd> | Lock |
 
 Every one of these except the number keys can be changed in Settings. While you type in the terminal, <kbd>Ctrl</kbd> + <kbd>Space</kbd> opens search.
+
+Brave and Spotify open in windows of their own. <kbd>Alt</kbd> + <kbd>Tab</kbd> moves between them, and the <kbd>Windows</kbd> key puts them away and shows the desktop.
 
 The terminal can change the desktop too:
 
@@ -83,10 +85,12 @@ kit fetch             # about this system
 | Desktop, layouts, widgets, lock screen | ✅ Works |
 | Terminal, files, system numbers, shut down | ✅ Works |
 | Claude Code, with its login locked by your password | ✅ Works up to the sign-in page, not tested past it |
+| Brave and Spotify, with their logins locked by the same password | ✅ They open. Signing in is not tested yet |
 | Files and settings kept after a restart or rebuild | ✅ Works |
 | PC backup | Not built yet, and the app says so. Next to be built |
 | Songs from your Music folder | ✅ Works |
-| Wi-Fi on and off | ⏳ Built, not tried on a PC with Wi-Fi. Joining a new network is not built yet |
+| Wi-Fi: on, off and joining a network | ⏳ Works with simulated networks, not tried on a PC with Wi-Fi |
+| Sound level and battery on the bar | ✅ In the virtual machine the battery is the one of the PC around it |
 | Weather | 🎨 Example only |
 | Starting a real PC from a USB stick | ⏳ Not tried yet |
 
@@ -134,15 +138,16 @@ A normal rebuild keeps your files and login. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + 
 ```mermaid
 flowchart TD
     A["USB disk<br/>new and old PCs"] --> B["Debian 13<br/>read-only system"]
-    B --> C["cage + Chromium<br/>one full screen"]
+    B --> C["labwc + Chromium<br/>one full screen"]
     C --> D["Selmora desktop"]
+    D --> H["Brave, Spotify<br/>windows above it"]
     D <--> E["Helper<br/>terminal, files, power"]
     E --> F[("Your space<br/>files and settings")]
-    E --> G[("Locked vault<br/>Claude login")]
+    E --> G[("Locked vault<br/>your logins")]
 ```
 
 - **The system is read-only.** Your files and settings have their own part of the disk.
-- **The Claude login is encrypted** with gocryptfs and opens only with your password.
+- **The Claude, Brave and Spotify logins are encrypted** with gocryptfs and open only with your password.
 - **The desktop is plain HTML, CSS and JavaScript,** with no framework and no build step.
 
 | Folder | Holds |

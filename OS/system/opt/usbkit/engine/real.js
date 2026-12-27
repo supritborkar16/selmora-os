@@ -7,11 +7,52 @@ const size=n=>{for(const u of['B','KB','MB','GB'])if(n<1000||u==='GB')return(n<1
 // ---------- System numbers
 D.free=D.size=0;D.h.fill(0);D.m.fill(0);
 let asking=false;
-live=()=>{if(asking)return;asking=true;API('stats').then(s=>{Object.assign(D,{cpu:s.cpu,mem:s.mem,tmp:s.tmp,bat:s.bat??100,chg:s.plug,free:s.free,size:s.size,disk:s.size?100-s.free/s.size*100:0});D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift()},()=>{}).finally(()=>asking=false)};
+live=()=>{if(asking)return;asking=true;API('stats').then(s=>{Object.assign(D,{cpu:s.cpu,mem:s.mem,tmp:s.tmp,bat:s.bat??100,has:s.bat!=null,chg:s.plug,free:s.free,size:s.size,disk:s.size?100-s.free/s.size*100:0});D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift()},()=>{}).finally(()=>asking=false)};
 WG.storage.mk=(e,o)=>{
   if(o.v==='bar'){e.innerHTML='<div class="in" style="justify-content:center;gap:.5rem"><div class="row sb"><b>Your space</b><span class="dm"></span></div><div class="track"><i></i></div></div>';every(e,()=>{e.querySelector('span').textContent=`${size(D.size-D.free)} of ${size(D.size)}`;e.querySelector('i').style.transform=`scaleX(${D.disk/100})`})}
   else{e.innerHTML=pill('disk','x','free for your files');every(e,()=>e.querySelector('[data-x]').textContent=size(D.free))}};
 {const mk=WG.load.mk;WG.load.mk=(e,o)=>{if(o.v!=='pill')return mk(e,o);e.innerHTML=pill('cpu','x','Processor');every(e,()=>e.querySelector('[data-x]').textContent=Math.round(D.cpu)+'%')}}
+
+// ---------- Wi-Fi, sound and battery: the icons on the bar show what is really going on
+const NET={on:false,has:true,wired:false,nets:[]},SND={ok:true,vol:0,mute:false};let sndT=0;
+const net=r=>r.then(s=>{Object.assign(NET,s);Q.wifi=s.on;emit('q');emit('net')}),snd=r=>r.then(s=>{Object.assign(SND,s);emit('snd')});
+const seeSnd=()=>{if(Date.now()>sndT)snd(API('sound')).catch(()=>{})};
+// While a slider moves only the newest value is sent, one at a time.
+let sndNext=null,sndBusy=false;const setSnd=async o=>{Object.assign(SND,o);sndT=Date.now()+1500;emit('snd');sndNext={...sndNext,...o};if(sndBusy)return;sndBusy=true;
+  try{while(sndNext){const x=sndNext;sndNext=null;await API('sound',x)}}catch(x){toast(x.message)}finally{sndBusy=false}};
+const svg=p=>`<svg class="i" viewBox="0 0 24 24">${p}</svg>`,line=d=>`<path d="${d}"/>`;
+const batI=()=>svg(line('M2 8h17v9H2zM22 11v3')+`<path d="M4.500 10.500h${(12*D.bat/100).toFixed(1)}v4h-${(12*D.bat/100).toFixed(1)}z" fill="currentColor" stroke="none"/>`)+(D.chg?'<svg class="i" viewBox="6 0 12 24" style="width:.55em;margin-left:.2rem"><path d="M13.500 3L7 13.500h4.500L10.500 21 17 10.500h-4.500z" fill="currentColor" stroke="none"/></svg>':'');
+const volI=()=>svg(SND.mute||!SND.vol?line('M4 9v6h4l5 4V5L8 9zM17 9.500l5 5M22 9.500l-5 5'):line('M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6')+(SND.vol>50?line('M19.500 6a8 8 0 0 1 0 12'):''));
+const netI=()=>NET.wired&&!NET.nets.some(n=>n.on)?svg(line('M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4')):svg(NET.on?line(IC.wifi):`<g opacity=".45">${line(IC.wifi)}</g>`+line('M4 3l16 18'));
+const batT=()=>`Battery ${D.bat}%, ${D.chg?'plugged in':'not plugged in'}`;
+document.head.append(el(`<style>.quick button{height:100%;min-width:1.6rem;display:flex;align-items:center;justify-content:center}.quick button:hover{color:var(--p)}.blk.quick{gap:.2rem}.left .quick button,.right .quick button{height:1.8rem}
+.qp{padding:1rem!important;max-height:min(26rem,70vh);overflow:auto;scrollbar-width:none;display:grid;gap:.6rem}.qp h3{margin:0;font-size:1.05rem}.qp .li>:first-child{flex:none}.qp .li>.ell{flex:1}.qp form{display:flex;gap:.5rem}.qp form input{flex:1;min-width:0;padding:.55rem .9rem;border-radius:2rem;background:var(--s2);user-select:text}</style>`));
+BL.quick={n:'Wi-Fi, sound, battery',i:'wifi',mk(e){e.classList.add('quick');e.innerHTML='<button data-q="wifi"></button><button data-q="snd"></button><button data-act="panel"></button>';
+  const[w,s,b]=e.children,put=(x,h,t)=>{if(x.h!==h){x.h=h;x.innerHTML=h}if(x.title!==t){x.title=t;x.setAttribute('aria-label',t)}};
+  const f=()=>{put(w,netI(),NET.nets.find(n=>n.on)?.n||(NET.wired?'Connected by cable':NET.on?'Wi-Fi is not connected':'Wi-Fi is off'));put(s,volI(),SND.mute?'Sound is off':`Sound ${SND.vol}%`)};
+  f();on('net',f);on('snd',f);every(e,()=>{b.hidden=D.has===false;b.style.display=b.hidden?'none':'';put(b,batI(),batT())});
+  w.onclick=s.onclick=v=>{if(B.classList.contains('edit'))return;v.stopPropagation();pane(v.currentTarget,e.edge)}}};
+BL.battery.mk=e=>{e.innerHTML='<span class="row" style="gap:0"></span><span></span>';every(e,()=>{e.style.display=D.has===false?'none':'';e.title=batT();e.firstChild.innerHTML=batI();e.lastChild.textContent=D.bat+'%'})};
+// The small window above an icon.
+function pane(b,edge){const k=b.dataset.q,was=popE?.k;closePop();if(was===k)return;const p=el('<div class="pop box qp"></div>');p.k=k;popE=p;p.onclick=e=>e.stopPropagation();B.append(p);owned(p,()=>PANE[k](p));
+  const r=b.getBoundingClientRect(),w=p.offsetWidth,x=edge==='left'?r.right+16:edge==='right'?r.left-w-16:r.left+r.width/2-w/2;p.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+'px';
+  // Held at the side nearest the bar, so it can grow when the list arrives.
+  if(edge==='bottom'||(edge!=='top'&&r.top>innerHeight/2))p.style.bottom=(edge==='bottom'?innerHeight-r.top+14:Math.max(8,innerHeight-r.bottom))+'px';else p.style.top=(edge==='top'?r.bottom+14:Math.max(8,r.top))+'px';
+  p.style.setProperty('--oy',edge==='bottom'?'100%':'0')}
+const PANE={
+  snd(p){p.innerHTML=`<div class="row sb"><h3>Sound</h3><b></b></div><label class="row"><input type="range" data-s="vol" aria-label="Volume"></label><button class="btn q" style="justify-self:start"></button>`;slid(p);const[t,m]=[p.querySelector('b'),p.querySelector('button')];
+    const f=()=>{t.textContent=!SND.ok?'No speaker found':SND.mute?'Off':SND.vol+'%';m.textContent=SND.mute?'Turn sound on':'Turn sound off'};f();on('snd',f);m.onclick=()=>setSnd({mute:!SND.mute});seeSnd();every(p,seeSnd)},
+  wifi(p){let ask='',busy='',err='';
+    const go=(o,n)=>{busy=n;err='';f();return net(API('wifi',o)).then(()=>{ask=''},x=>{err=x.message;const q=NET.nets.find(y=>y.n===n);if(q?.lock&&!q.work)ask=n}).finally(()=>{busy='';if(p.isConnected)f();else if(err)toast(err)})};
+    const f=()=>{const old=p.querySelector('input')?.value||'',L=NET.nets;
+      p.innerHTML=`<div class="row sb"><h3>Wi-Fi</h3>${NET.has?`<button class="btn q" data-on aria-pressed="${NET.on}">${NET.on?'Turn off':'Turn on'}</button>`:''}</div>${NET.wired?'<p class="dm">You are online through a cable.</p>':''}${!NET.has?'<p class="dm">Selmora found no Wi-Fi in this PC.</p>':!NET.on?'<p class="dm">Wi-Fi is off.</p>':L.length?'':'<p class="dm">Looking for networks...</p>'}<p role="status" ${err?'':'hidden'}>${esc(err)}</p><div>${L.map((n,i)=>`<button class="li ${n.on?'on':''}" data-i="${i}" ${busy?'disabled':''}>${ic('wifi')}<span class="ell">${esc(n.n)}</span><span class="dm">${busy===n.n?(n.on?'Leaving...':'Connecting...'):n.on?'Connected':n.known?'Saved':n.lock?'Locked':'Open'}</span></button>${ask===n.n&&!busy?'<form><input type="password" placeholder="Password" aria-label="Wi-Fi password" autocomplete="off"><button class="btn">Connect</button></form>':''}`).join('')}</div>`;
+      const h=p.querySelector('form');if(h){h[0].value=old;h[0].focus();h.onsubmit=e=>{e.preventDefault();const pw=h[0].value;if(pw.length<8){err='A Wi-Fi password has at least 8 characters.';return f()}go({join:ask,pw},ask)}}
+      p.querySelector('[data-on]')?.addEventListener('click',()=>go({on:!NET.on},'*'));
+      p.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const n=L[b.dataset.i];if(n.on)return go({leave:n.n},n.n);if(n.work){err='Work and school networks are not supported yet.';ask='';return f()}if(n.lock&&!n.known){ask=ask===n.n?'':n.n;err='';return f()}go({join:n.n},n.n)})};
+    f();on('net',()=>{if(!busy&&!ask)f()});let t=0,wait=false;every(p,()=>{if(busy||ask||wait||t++%6)return;wait=true;net(API('wifi?scan=1')).catch(()=>{}).finally(()=>wait=false)})}};
+// Every volume slider moves the loudness of the whole system. Songs play at full level inside it.
+M.vol=100;{const old=slid;slid=e=>{old(e);for(const r of e.querySelectorAll('input[data-s=vol]')){r.max=100;const show=()=>r.style.setProperty('--v',r.value+'%'),f=()=>{if(+r.value!==SND.vol&&Date.now()>sndT)r.value=SND.vol;show()};r.value=SND.vol;show();on('snd',f);r.oninput=()=>{show();setSnd({vol:+r.value,mute:false})}}}}
+{let n=0;const look=()=>{if(document.hidden)return;if(!(n%3))seeSnd();if(!(n++%10)&&!popE)net(API('wifi')).catch(()=>{})};addEventListener('load',()=>{look();setInterval(look,1000)})}
 
 // ---------- Shut down
 APPS.power={n:'Power',i:'power',info:'Shut down or restart',float:true,make(b,w){
@@ -35,7 +76,7 @@ addEventListener('keydown',e=>{const w=desks[cur].on;
 // ---------- Switches. Only the ones that do something are here.
 WG.toggles.mk=e=>{const L=[['wifi','wifi','Wi-Fi'],['night','moon','Night light'],['dark','sun','Dark'],['lock','lock','Lock'],['power','power','Power']];
   e.innerHTML=`<div class="in"><div class="tg">${L.map(([k,i,n])=>`<button data-k="${k}">${ic(i)}<span class="ell">${n}</span></button>`).join('')}</div></div>`;
-  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='dark'?dark:!!Q[b.dataset.k])),net=r=>r.then(s=>{Q.wifi=s.on;emit('q')});
+  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='dark'?dark:!!Q[b.dataset.k]));
   f();on('set',f);on('q',f);net(API('wifi')).catch(()=>{Q.wifi=false;f()});
   e.onclick=v=>{const k=v.target.closest('[data-k]')?.dataset.k;if(!k)return;if(k==='lock')return lock(true);if(k==='power')return start('power');if(k==='dark')return set({mode:dark?'light':'dark'});
     if(k==='wifi')return net(API('wifi',{on:!Q.wifi})).catch(x=>toast(x.message));Q.night=!Q.night;$('warm').style.opacity=Q.night?.17:0;emit('q')}};
@@ -94,18 +135,31 @@ setTimeout(()=>requestIdleCallback(()=>document.fonts.load('15px "Cascadia Mono"
   const h=el('<div class="mono" style="position:fixed;left:-9999px;width:600px;height:300px"></div>');B.append(h);const t=new Terminal({fontFamily:'"Cascadia Mono",monospace',fontSize:15,lineHeight:1.15,allowTransparency:true,theme:inks()});
   t.open(h);t.write('kit',()=>setTimeout(()=>{t.dispose();h.remove()},200))}),{timeout:4000}),1500);
 
-// ---------- Claude: the real Claude Code. Your login lives in a locked area that opens with your password.
-APPS.claude.info='Ask, find, build';
-APPS.claude.make=(b,w)=>{
-  named(w);
-  const go=()=>shell(b,w,'&app=claude'+(w.arg?'&ask='+encodeURIComponent(w.arg):''));
-  const card=(title,text,fields,btn,ok,more='')=>{b.innerHTML=`<form style="min-height:100%;display:grid;place-content:center;justify-items:center;gap:.9rem;text-align:center"><div class="shape" style="width:4.2rem;height:4.2rem;background:var(--p);color:var(--op);display:grid;place-items:center;font-size:1.7rem">${ic('spark')}</div><b style="font-size:1.35rem">${title}</b><p class="dm" style="max-width:26rem">${text}</p>${fields.map(f=>`<input class="field" type="password" placeholder="${f}" aria-label="${f}" autocomplete="off" style="width:min(22rem,80%)">`).join('')}<p data-err role="alert" style="min-height:1.4em;color:var(--t)"></p><div class="row"><button class="btn">${btn}</button>${more}</div></form>`;
+// ---------- The locked area. Every login on the stick lives there, and one password opens it for all of them.
+function locked(b,w,go){
+  const app=w.app.n;
+  const card=(title,text,fields,btn,ok,more='')=>{b.innerHTML=`<form style="min-height:100%;display:grid;place-content:center;justify-items:center;gap:.9rem;text-align:center"><div class="shape" style="width:4.2rem;height:4.2rem;background:var(--p);color:var(--op);display:grid;place-items:center;font-size:1.7rem">${ic(w.app.i)}</div><b style="font-size:1.35rem">${title}</b><p class="dm" style="max-width:26rem">${text}</p>${fields.map(f=>`<input class="field" type="password" placeholder="${f}" aria-label="${f}" autocomplete="off" style="width:min(22rem,80%)">`).join('')}<p data-err role="alert" style="min-height:1.4em;color:var(--t)"></p><div class="row"><button class="btn">${btn}</button>${more}</div></form>`;
     const f=b.firstChild,i=[...f.querySelectorAll('input')],er=f.querySelector('[data-err]'),bt=f.querySelector('.btn');
     f.onsubmit=async e=>{e.preventDefault();if(bt.disabled)return;bt.disabled=true;er.textContent='';try{await ok(...i.map(x=>x.value))}catch(x){er.textContent=x.message;i.forEach(q=>q.value='');i[0]?.focus()}bt.disabled=false};
     setTimeout(()=>{if(!B.classList.contains('locked')&&desks[cur].on===w)i[0]?.focus()},80);return f};
-  const make=()=>card('Make a password for Claude','It locks your Claude login on this stick, so nobody who finds the stick can use it. It cannot be recovered. If you forget it, you sign in to Claude again.',['New password','Same password again'],'Lock it',async(p,q)=>{if(p!==q)throw Error('The two passwords are different.');await API('vault',{op:'create',pw:p});go()});
-  const unlock=()=>{card('Claude is locked','Type the password you made for this stick.',['Password'],'Unlock',async p=>{await API('vault',{op:'open',pw:p});go()},'<button type="button" class="btn q" data-k="forgot">Forgot it</button>').querySelector('[data-k=forgot]').onclick=()=>card('Start over?','This deletes the Claude login and Claude history on this stick for good. Your files stay. You can then make a new password and sign in again.',[],'Delete and start over',async()=>{await API('vault',{op:'reset'});make()},'<button type="button" class="btn q" data-k="keep">Go back</button>').querySelector('[data-k=keep]').onclick=unlock};
-  API('vault').then(v=>({none:make,locked:unlock,open:go})[v.state](),e=>toast(e.message))};
+  const make=()=>card('Make a password for your logins','It locks your Claude, Brave and Spotify logins on this stick, so nobody who finds the stick can use them. It cannot be recovered. If you forget it, you sign in again.',['New password','Same password again'],'Lock it',async(p,q)=>{if(p!==q)throw Error('The two passwords are different.');await API('vault',{op:'create',pw:p});go()});
+  const unlock=()=>{card(app+' is locked','Type the password you made for this stick. It opens Claude, Brave and Spotify until you shut down.',['Password'],'Unlock',async p=>{await API('vault',{op:'open',pw:p});go()},'<button type="button" class="btn q" data-k="forgot">Forgot it</button>').querySelector('[data-k=forgot]').onclick=()=>card('Start over?','This deletes the Claude, Brave and Spotify logins on this stick for good, with the Claude history and everything saved in Brave, such as bookmarks. Your files stay. You can then make a new password and sign in again.',[],'Delete and start over',async()=>{await API('vault',{op:'reset'});make()},'<button type="button" class="btn q" data-k="keep">Go back</button>').querySelector('[data-k=keep]').onclick=unlock};
+  API('vault').then(v=>({none:make,locked:unlock,open:go})[v.state](),e=>toast(e.message))}
+
+// ---------- Claude: the real Claude Code.
+APPS.claude.info='Ask, find, build';
+APPS.claude.make=(b,w)=>{named(w);locked(b,w,()=>shell(b,w,'&app=claude'+(w.arg?'&ask='+encodeURIComponent(w.arg):'')))};
+
+// ---------- Brave and Spotify: programs with windows of their own, above the desktop. Ours only unlocks and opens them.
+IC.waves='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM7.200 9.600c3.300-1 6.900-.7 9.800.9M7.800 12.600c2.800-.8 5.700-.5 8 .8M8.400 15.500c2.200-.6 4.300-.4 6.200.6';
+for(const[k,n,i,info,c]of[['brave','Brave','globe','Browse the web',[25,'#e2502b']],['spotify','Spotify','waves','Music from your account',[145,'#1f9d4d']]]){
+  APPC[k]=c;BASE.pins.splice(-2,0,k);
+  APPS[k]={n,i,info,float:true,make:(b,w)=>locked(b,w,()=>{b.innerHTML=`<p class="dm" style="height:100%;display:grid;place-content:center">Opening ${n}</p>`;API('program',{op:'open',n:k}).catch(e=>toast(e.message)).finally(()=>closeW(w))})}}
+// A desktop saved before these two existed gets them in its dock once.
+if(!store.get('programs')){const s=store.get('now');if(Array.isArray(s?.pins)){s.pins.push(...['brave','spotify'].filter(k=>!s.pins.includes(k)));store.set('now',s)}store.set('programs',1)}
+// Watching something in Brave is not being away. And the lock screen has to cover their windows too.
+setInterval(()=>{if(!document.hasFocus())act=Date.now()},4000);
+{let was=true;new MutationObserver(()=>{const v=B.classList.contains('locked');if(v&&!was)API('program',{op:'hide'}).catch(()=>{});was=v}).observe(B,{attributeFilter:['class']})}
 
 // ---------- Files
 const KIND=n=>{const x=n.split('.').pop().toLowerCase();return/^(png|jpe?g|gif|webp|avif|bmp|svg)$/.test(x)?'pic':/^(mp3|ogg|wav|flac|m4a|opus)$/.test(x)?'song':/^(mp4|webm|mkv|mov)$/.test(x)?'film':/^(pdf|zip|gz|xz|7z|rar|docx?|xlsx?|pptx?|exe|iso|img|db|sqlite|ttf|woff2?)$/.test(x)?'':'text'};

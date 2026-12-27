@@ -1,0 +1,28 @@
+#!/bin/sh
+# Opens Brave or Spotify, or brings it forward when it is already open. Also takes a web address.
+# Logins and history go in the locked area, like Claude's. Downloads go to the normal Downloads folder.
+P=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/private; mountpoint -q "$P" || exit 1
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} XDG_CONFIG_HOME=$P/config XDG_CACHE_HOME=$P/cache BROWSER=/usr/lib/usbkit/open
+[ -e /dev/dri/renderD128 ] || export LIBGL_ALWAYS_SOFTWARE=1
+umask 077; mkdir -p "$XDG_CONFIG_HOME/spotify" "$XDG_CACHE_HOME"
+URL=
+case $1 in
+  brave|"") ID=brave-browser ;;
+  spotify) ID=spotify ;;
+  https://*|http://*) ID=brave-browser URL=$1 ;;
+  spotify:*) ID=spotify URL=$1 ;;
+  *) exit 1 ;;
+esac
+[ -z "$URL" ] && wlrctl toplevel focus "app_id:$ID" 2>/dev/null && exit 0
+# choom: if memory runs out, these end before the desktop does.
+if [ $ID = spotify ]; then
+  # Keep its saved songs small: the space on the stick is shared with your files.
+  [ -e "$XDG_CONFIG_HOME/spotify/prefs" ] || echo 'storage.size=200' > "$XDG_CONFIG_HOME/spotify/prefs"
+  setsid -f choom -n 800 -- /usr/bin/spotify --ozone-platform=wayland ${URL:+"--uri=$URL"} >/dev/null 2>&1
+else
+  setsid -f choom -n 800 -- /usr/bin/brave-browser --ozone-platform=wayland --password-store=basic --no-first-run --hide-crash-restore-bubble \
+    --disk-cache-size=100000000 ${URL:+"$URL"} >/dev/null 2>&1
+fi
+timeout 40 wlrctl toplevel waitfor "app_id:$ID" || exit 1
+# A link sent to a window that was put away should bring it back.
+wlrctl toplevel focus "app_id:$ID"

@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<!-- How program windows behave above the desktop. The desktop itself always stays at the back. -->
+<labwc_config>
+  <placement><policy>center</policy></placement>
+  <theme>
+    <cornerRadius>12</cornerRadius>
+    <titlebar><layout>:iconify,max,close</layout></titlebar>
+    <font><name>Barlow</name><size>11</size></font>
+  </theme>
+  <windowRules>
+    <windowRule identifier="chrome-127.0.0.1*" serverDecoration="no" fixedPosition="yes">
+      <action name="ToggleAlwaysOnBottom"/>
+    </windowRule>
+    <windowRule identifier="brave-browser"><action name="ResizeTo" width="1280" height="700"/></windowRule>
+    <windowRule identifier="spotify"><action name="ResizeTo" width="1280" height="700"/></windowRule>
+  </windowRules>
+  <keyboard>
+    <keybind key="A-Tab"><action name="NextWindow"/></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow"/></keybind>
+    <!-- The Windows key puts every program away and shows the desktop. -->
+    <keybind key="Super_L" onRelease="yes">
+      <action name="ForEach">
+        <query identifier="chrome-127.0.0.1*"/>
+        <then><action name="Focus"/></then>
+        <else><action name="Iconify"/></else>
+      </action>
+    </keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"/></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"/></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"/></keybind>
+  </keyboard>
+  <mouse><default/></mouse>
+</labwc_config>

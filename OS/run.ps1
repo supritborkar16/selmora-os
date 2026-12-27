@@ -31,4 +31,6 @@ if ($Browser -or $NoBrowser) {
 docker run -d --name usbkit-vm --device /dev/kvm @opt -v "${PSScriptRoot}\out:/disk" usbkit-vm
 Start-Sleep 3
 if (-not (docker ps -q -f name=usbkit-vm)) { Write-Host 'It did not start:'; docker logs usbkit-vm; exit 1 }
+# Tells the desktop how full this PC's battery is. It ends by itself when the virtual machine does.
+Start-Process powershell -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\vm\battery.ps1`""
 if ($Browser -and -not $NoBrowser) { Start-Process "http://127.0.0.1:6080/vnc.html#autoconnect=true&resize=scale&password=$pw" }
