@@ -31,18 +31,21 @@ const seeSnd=()=>{if(Date.now()>sndT)snd(API('sound')).catch(()=>{})};
 // While a slider moves only the newest value is sent, one at a time.
 let sndNext=null,sndBusy=false;const setSnd=async o=>{Object.assign(SND,o);sndT=Date.now()+1500;emit('snd');sndNext={...sndNext,...o};if(sndBusy)return;sndBusy=true;
   try{while(sndNext){const x=sndNext;sndNext=null;await API('sound',x)}}catch(x){toast(x.message)}finally{sndBusy=false}};
-const svg=p=>`<svg class="i" viewBox="0 0 24 24">${p}</svg>`,line=d=>`<path d="${d}"/>`;
-const batI=()=>svg(line('M2 8h17v9H2zM22 11v3')+`<path d="M4.500 10.500h${(12*D.bat/100).toFixed(1)}v4h-${(12*D.bat/100).toFixed(1)}z" fill="currentColor" stroke="none"/>`)+(D.chg?'<svg class="i" viewBox="6 0 12 24" style="width:.55em;margin-left:.2rem"><path d="M13.500 3L7 13.500h4.500L10.500 21 17 10.500h-4.500z" fill="currentColor" stroke="none"/></svg>':'');
-const volI=()=>svg(SND.mute||!SND.vol?line('M4 9v6h4l5 4V5L8 9zM17 9.500l5 5M22 9.500l-5 5'):line('M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6')+(SND.vol>50?line('M19.500 6a8 8 0 0 1 0 12'):''));
-const netI=()=>NET.wired&&!NET.nets.some(n=>n.on)?svg(line('M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4')):svg(NET.on?line(IC.wifi):`<g opacity=".45">${line(IC.wifi)}</g>`+line('M4 3l16 18'));
+const svg=p=>`<svg class="i" viewBox="0 0 24 24">${p}</svg>`,stroke=d=>`<path d="${d}"/>`;
+const batI=()=>svg(stroke('M2 8h17v9H2zM22 11v3')+`<path d="M4.500 10.500h${(12*D.bat/100).toFixed(1)}v4h-${(12*D.bat/100).toFixed(1)}z" fill="currentColor" stroke="none"/>`)+(D.chg?'<svg class="i" viewBox="6 0 12 24" style="width:.55em;margin-left:.2rem"><path d="M13.500 3L7 13.500h4.500L10.500 21 17 10.500h-4.500z" fill="currentColor" stroke="none"/></svg>':'');
+const volI=()=>svg(SND.mute||!SND.vol?stroke('M4 9v6h4l5 4V5L8 9zM17 9.500l5 5M22 9.500l-5 5'):stroke('M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 0 1 0 6')+(SND.vol>50?stroke('M19.500 6a8 8 0 0 1 0 12'):''));
+const netI=()=>NET.wired&&!NET.nets.some(n=>n.on)?svg(stroke('M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4')):svg(NET.on?stroke(IC.wifi):`<g opacity=".45">${stroke(IC.wifi)}</g>`+stroke('M4 3l16 18'));
 const batT=()=>`Battery ${D.bat}%, ${D.chg?'plugged in':'not plugged in'}`;
-document.head.append(el(`<style>.quick button{height:100%;min-width:1.6rem;display:flex;align-items:center;justify-content:center}.quick button:hover{color:var(--p)}.blk.quick{gap:.2rem}.left .quick button,.right .quick button{height:1.8rem}
+// Segoe UI Black is heavy at every weight. The heaviest font here is Noto Sans Bold.
+document.head.append(el(`<style>@font-face{font-family:"Segoe UI Black";src:local("Noto Sans Bold"),local("NotoSans-Bold");font-weight:100 900}.quick button{height:100%;min-width:1.6rem;display:flex;align-items:center;justify-content:center}.quick button:hover{color:var(--p)}.blk.quick{gap:.2rem}.left .quick button,.right .quick button{height:1.8rem}
 .qp{padding:1rem!important;max-height:min(26rem,70vh);overflow:auto;scrollbar-width:none;display:grid;gap:.6rem}.qp h3{margin:0;font-size:1.05rem}.qp .li>:first-child{flex:none}.qp .li>.ell{flex:1}.qp form{display:flex;gap:.5rem}.qp form input{flex:1;min-width:0;padding:.55rem .9rem;border-radius:2rem;background:var(--s2);user-select:text}</style>`));
 BL.quick={n:'Wi-Fi, sound, battery',i:'wifi',mk(e){e.classList.add('quick');e.innerHTML='<button data-q="wifi"></button><button data-q="snd"></button><button data-act="panel"></button>';
   const[w,s,b]=e.children,put=(x,h,t)=>{if(x.h!==h){x.h=h;x.innerHTML=h}if(x.title!==t){x.title=t;x.setAttribute('aria-label',t)}};
   const f=()=>{put(w,netI(),NET.nets.find(n=>n.on)?.n||(NET.wired?'Connected by cable':NET.on?'Wi-Fi is not connected':'Wi-Fi is off'));put(s,volI(),SND.mute?'Sound is off':`Sound ${SND.vol}%`)};
   f();on('net',f);on('snd',f);every(e,()=>{b.hidden=D.has===false;b.style.display=b.hidden?'none':'';put(b,batI(),batT())});
   w.onclick=s.onclick=v=>{if(B.classList.contains('edit'))return;v.stopPropagation();pane(v.currentTarget,e.edge)}}};
+{const mk=BL.meter.mk;BL.meter.mk=e=>{mk(e);every(e,()=>e.style.display=D.has===false?'none':'')}}
+{const mk=WG.battery.mk;WG.battery.mk=(e,o)=>{mk(e,o);const b=e.querySelector('.tile b,[data-x]');if(b)every(e,()=>{if(D.has===false)b.textContent='None'})}}
 BL.battery.mk=e=>{e.innerHTML='<span class="row" style="gap:0"></span><span></span>';every(e,()=>{e.style.display=D.has===false?'none':'';e.title=batT();e.firstChild.innerHTML=batI();e.lastChild.textContent=D.bat+'%'})};
 // The small window above an icon.
 function pane(b,edge){const k=b.dataset.q,was=popE?.k;closePop();if(was===k)return;const p=el('<div class="pop box qp"></div>');p.k=k;popE=p;p.onclick=e=>e.stopPropagation();B.append(p);owned(p,()=>PANE[k](p));
@@ -63,6 +66,9 @@ const PANE={
     f();on('net',()=>{if(!busy&&!ask)f()});let t=0,wait=false;every(p,()=>{if(busy||ask||wait||t++%6)return;wait=true;net(API('wifi?scan=1')).catch(()=>{}).finally(()=>wait=false)})}};
 // Every volume slider moves the loudness of the whole system. Songs play at full level inside it.
 M.vol=100;{const old=slid;slid=e=>{old(e);for(const r of e.querySelectorAll('input[data-s=vol]')){r.max=100;const show=()=>r.style.setProperty('--v',r.value+'%'),f=()=>{if(+r.value!==SND.vol&&Date.now()>sndT)r.value=SND.vol;show()};r.value=SND.vol;show();on('snd',f);r.oninput=()=>{show();setSnd({vol:+r.value,mute:false})}}}}
+BL.volume.mk=e=>{e.innerHTML=`<span class="lamp">${ic('vol')}<b class="lbl"></b></span>`;e.tabIndex=0;e.title='Scroll to change it, click to mute';const l=e.firstChild,f=()=>{l.classList.toggle('on',!SND.mute&&SND.vol>0);l.lastChild.textContent=SND.mute?'Off':SND.vol+'%'};f();on('snd',f);
+  l.onclick=()=>{if(!B.classList.contains('edit'))setSnd({mute:!SND.mute})};e.addEventListener('wheel',v=>{v.stopPropagation();setSnd({vol:Math.max(0,Math.min(100,SND.vol-Math.sign(v.deltaY)*5)),mute:false})},{passive:true})};
+{const mk=WG.music.mk;WG.music.mk=(e,o)=>{mk(e,o);const v=e.querySelector('[data-v]');if(v){const f=()=>v.textContent=SND.mute?'Off':SND.vol+'%';f();on('snd',f)}}}
 {let n=0;const look=()=>{if(document.hidden)return;if(!(n%3))seeSnd();if(!(n++%10)&&!popE)net(API('wifi')).catch(()=>{})};addEventListener('load',()=>{look();setInterval(look,1000)})}   // popE comes with shell.js
 
 // ---------- Shut down
@@ -76,8 +82,8 @@ APPS.power={n:'Power',i:'power',info:'Shut down or restart',float:true,make(b,w)
   setTimeout(()=>{if(!B.classList.contains('locked')&&desks[cur].on===w)b.querySelector('[data-k]')?.focus()},80)}};
 APPC.power=[10,'#c0504d'];BASE.pins.push('power');
 BL.power={n:'Power',i:'power',mk(e){e.innerHTML=ic('power');e.dataset.app='power'}};
-// Every layout needs a way to shut down. These two have no dock, and an older saved dock gets the icon once.
-for(const k of['terminal','zen'])LAYOUTS[k].s.bars.top[2].push('power');
+// Every layout needs a way to shut down. One without a dock gets the icon at the end of its first bar. An older saved dock gets it once.
+for(const{s:{bars:b}}of Object.values(LAYOUTS))if(b&&!Object.values(b).flat(2).some(k=>k==='dock'||k==='power'))(Object.values(b).find(e=>e.some(z=>z.length))||b.top)[2].push('power');
 if(!store.get('power')){const s=store.get('now');if(Array.isArray(s?.pins)&&!s.pins.includes('power')){s.pins.push('power');store.set('now',s)}store.set('power',1)}
 // Enter opens a terminal, but only on an empty desktop. With a window open it means "yes" to that window.
 addEventListener('keydown',e=>{const w=desks[cur].on;
@@ -85,9 +91,10 @@ addEventListener('keydown',e=>{const w=desks[cur].on;
   e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)w.e.querySelector('.body button,.body input,.body textarea')?.focus()},true);
 
 // ---------- Switches. Only the ones that do something are here.
-WG.toggles.mk=e=>{const L=[['wifi','wifi','Wi-Fi'],['night','moon','Night light'],['dark','sun','Dark'],['lock','lock','Lock'],['power','power','Power']];
-  e.innerHTML=`<div class="in"><div class="tg">${L.map(([k,i,n])=>`<button data-k="${k}">${ic(i)}<span class="ell">${n}</span></button>`).join('')}</div></div>`;
-  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='dark'?dark:!!Q[b.dataset.k]));
+WG.toggles.mk=(e,o)=>{const T=o?.v==='tiles',L=[['wifi','wifi','Wi-Fi'],['night','moon','Night light'],['dark','sun','Dark'],['lock','lock','Lock'],['power','power','Power']];
+  e.innerHTML=T?`<div class="qt">${L.map(([k,i,n])=>`<button data-k="${k}"><i>${ic(i)}</i><span><b class="ell">${n}</b><small></small></span></button>`).join('')}</div>`
+    :`<div class="in"><div class="tg">${L.map(([k,i,n])=>`<button data-k="${k}">${ic(i)}<span class="ell">${n}</span></button>`).join('')}</div></div>`;
+  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k,v=k==='dark'?dark:!!Q[k];b.classList.toggle('on',v);if(T)b.querySelector('small').textContent=k==='lock'?'Now':k==='power'?'Shut down':v?'On':'Off'});
   f();on('set',f);on('q',f);net(API('wifi')).catch(()=>{Q.wifi=false;f()});
   e.onclick=v=>{const k=v.target.closest('[data-k]')?.dataset.k;if(!k)return;if(k==='lock')return lock(true);if(k==='power')return start('power');if(k==='dark')return set({mode:dark?'light':'dark'});
     if(k==='wifi')return net(API('wifi',{on:!Q.wifi})).catch(x=>toast(x.message));Q.night=!Q.night;$('warm').style.opacity=Q.night?.17:0;emit('q')}};
@@ -119,7 +126,9 @@ const KIT={wall:a=>{const x=a?WALLS.find(q=>q.n.toLowerCase().includes(a.toLower
   layout:a=>Object.hasOwn(LAYOUTS,a)?use(a):toast('Choose one: '+Object.keys(LAYOUTS).join(', ')),colour:a=>/^#[0-9a-f]{6}$/i.test(a)?set({src:'custom',seed:a}):set({src:'wall'}),shuffle:()=>shuffle(),mode:()=>set({mode:dark?'light':'dark'}),undo:()=>undo()};
 // Every shell has a name, so after a crash its window finds it again.
 let given='';const named=w=>{w.sid=given||crypto.randomUUID();given=''};
-APPS.term.make=(b,w)=>{named(w);shell(b,w)};
+// A terminal on the desktop itself has no window to close, so it starts again when its shell ends.
+APPS.term.make=(b,w)=>{if(w.app){named(w);return shell(b,w)}
+  const go=()=>{const n=el('<div style="height:100%"></div>');b.replaceChildren(n);b.style.overflow='hidden';const x={again:()=>setTimeout(()=>b.isConnected&&go(),1000)};named(x);shell(n,x)};go()};
 function shell(b,w,ask=''){
   b.classList.add('mono');b.style.overflow='hidden';b.innerHTML='<div style="height:100%"></div>';const box=b.firstChild;
   const t=new Terminal({fontFamily:'"Cascadia Mono",monospace',fontSize:15,lineHeight:1.15,cursorBlink:!still,cursorStyle:'bar',cursorWidth:2,allowTransparency:true,scrollback:5000,theme:inks()}),fit=new FitAddon.FitAddon();
@@ -134,9 +143,9 @@ function shell(b,w,ask=''){
   const ws=new WebSocket(`ws://${location.host}/api/term?id=${w.sid}${ask}`),enc=new TextEncoder();ws.binaryType='arraybuffer';
   let live1=false;const send=d=>ws.readyState===1&&ws.send(d),dims=()=>send(JSON.stringify([t.cols,t.rows]));
   ws.onopen=()=>{fit.fit();dims()};ws.onmessage=e=>{if(typeof e.data==='string')t.write('',()=>live1=true);else t.write(new Uint8Array(e.data))};
-  ws.onclose=()=>{if(b.isConnected)closeW(w)};
+  ws.onclose=()=>{if(b.isConnected)w.again?w.again():closeW(w)};
   t.onData(d=>live1&&send(enc.encode(d)));t.onBinary(d=>live1&&send(Uint8Array.from(d,c=>c.charCodeAt(0))));t.onResize(dims);
-  let h;const ro=new ResizeObserver(()=>{clearTimeout(h);h=setTimeout(()=>b.isConnected&&fit.fit(),90)});ro.observe(box);
+  let h;const ro=new ResizeObserver(()=>{clearTimeout(h);h=setTimeout(()=>b.isConnected&&box.offsetWidth&&fit.fit(),90)});ro.observe(box);
   on('set',()=>setTimeout(()=>{if(b.isConnected)t.options.theme=inks()}));
   const end=setInterval(()=>{if(!b.isConnected){clearInterval(end);ro.disconnect();ws.close(1000);t.dispose()}},500);
   b.onclick=()=>t.focus();setTimeout(()=>{if(!B.classList.contains('locked')&&b.isConnected&&desks[cur].on===w)t.focus()},80)}

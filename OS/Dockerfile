@@ -84,6 +84,8 @@ COPY ["OS sample/walls", "/opt/usbkit/walls/"]
 # The sample stays as it is; the real parts are slipped in just before its last script.
 RUN cd /opt/usbkit && sed -i 's|<script src="engine/shell.js">|<link rel="stylesheet" href="engine/xterm.css"><script src="engine/xterm.js"></script><script src="engine/xterm-addon-fit.js"></script><script src="engine/real.js"></script>&|' desktop.html \
  && grep -q 'real.js' desktop.html
+# The processor and memory numbers are real here, so they are not called an example.
+RUN cd /opt/usbkit/engine && sed -i -E "s/ \((example|EXAMPLE)\)//g; s/'(EXAMPLE|Example)'/''/g" more.js shells.js
 
 FROM debian:trixie-slim AS pack
 RUN apt-get update && apt-get install -y --no-install-recommends squashfs-tools dosfstools mtools e2fsprogs fdisk \

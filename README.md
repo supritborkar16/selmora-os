@@ -12,11 +12,11 @@ It starts straight into the desktop, takes its colours from your wallpaper, and 
 
 <img src="docs/hero.webp" alt="The Selmora desktop: a large clock, calendar, music and weather over a night city with a passing train" width="100%">
 
-[Layouts](#one-desktop-seven-layouts) · [Shortcuts](#shortcuts) · [What works](#what-works-today) · [Build it](#build-it) · [How it works](#how-it-works)
+[Layouts](#one-desktop-fifteen-layouts) · [Shortcuts](#shortcuts) · [What works](#what-works-today) · [Build it](#build-it) · [How it works](#how-it-works)
 
 </div>
 
-## One desktop, seven layouts
+## One desktop, fifteen layouts
 
 A layout changes the bars, widgets, shapes, fonts and motion together. Start from one, change what you like, and save it as your own.
 
@@ -83,6 +83,7 @@ kit fetch             # about this system
 | Part | State |
 | --- | --- |
 | Desktop, layouts, widgets, lock screen | ✅ Works |
+| Pasting a setup from [Selmora Screens](https://supritborkar16.github.io/selmora-screens/), in Settings, Layouts | ✅ Works. You try it first, then keep it or put yours back |
 | Terminal, files, system numbers, shut down | ✅ Works |
 | Claude Code, with its login locked by your password | ✅ Works up to the sign-in page, not tested past it |
 | Brave and Spotify, with their logins locked by the same password | ✅ They open. Signing in is not tested yet |
