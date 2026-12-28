@@ -1,0 +1,15 @@
+#!/bin/sh
+# A new stick has 1 GB for your files. This stretches that space over the whole stick, while it is in use.
+# It only ever touches the drive your files are on right now, and only when that is a USB drive.
+set -e
+P=$(findmnt -nvo SOURCE /home/kit); p=${P#/dev/}
+[ "$(lsblk -dno PARTLABEL "$P")" = selmora-data ] || exit 0
+S=$(readlink -f "/sys/class/block/$p"); case $S in */usb[0-9]*) ;; *) exit 0 ;; esac
+d=$(basename "$(dirname "$S")"); D=/dev/$d; N=$(cat "$S/partition")
+# Both are counted in 512-byte pieces. Less than 64 MB left over is not worth it.
+if [ $(( $(cat "/sys/class/block/$d/size") - $(cat "$S/start") - $(cat "$S/size") )) -gt 131072 ]; then
+  sfdisk -q --no-reread --no-tell-kernel --force --relocate gpt-bak-std "$D"
+  echo ',+' | sfdisk -q --no-reread --no-tell-kernel --force -N "$N" "$D"
+  partx -u --nr "$N" "$D"
+fi
+resize2fs "$P"   # does nothing when it already fits

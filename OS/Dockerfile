@@ -61,6 +61,8 @@ RUN --mount=from=brave,source=/debs,target=/tmp/brave --mount=from=spotify,sourc
 RUN apt-get update && apt-get install -y systemd-zram-generator earlyoom && apt-get distclean
 # Opens the PC backup that Backup/backup.ps1 makes in Windows.
 RUN apt-get update && apt-get install -y restic && apt-get distclean
+# For making your space as big as the stick, see /usr/lib/usbkit/grow.
+RUN apt-get update && apt-get install -y fdisk e2fsprogs && apt-get distclean
 COPY OS/fonts/*.ttf /usr/share/fonts/truetype/usbkit/
 COPY OS/system/ /
 RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \
@@ -70,7 +72,7 @@ RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/p
  && mkdir -p /etc/skel/Documents /etc/skel/Pictures /etc/skel/Music /etc/skel/Projects \
  && useradd -m -u 1000 -s /bin/bash -G video,audio,render,netdev kit && passwd -l kit && passwd -l root \
  && systemctl set-default graphical.target \
- && systemctl enable kiosk.service usbkit-test.service NetworkManager systemd-timesyncd earlyoom \
+ && systemctl enable kiosk.service usbkit-test.service selmora-grow.service NetworkManager systemd-timesyncd earlyoom \
  && systemctl disable NetworkManager-wait-online.service \
  && systemctl mask getty@tty1.service systemd-firstboot.service ldconfig.service apt-daily.timer apt-daily-upgrade.timer \
       dpkg-db-backup.timer e2scrub_all.timer e2scrub_reap.service \

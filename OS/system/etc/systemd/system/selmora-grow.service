@@ -1,0 +1,11 @@
+[Unit]
+Description=Use the whole stick for your files
+After=kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/usbkit/grow
+Nice=10
+
+[Install]
+WantedBy=graphical.target

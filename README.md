@@ -93,7 +93,25 @@ kit fetch             # about this system
 | Wi-Fi: on, off and joining a network | ⏳ Works with simulated networks, not tried on a PC with Wi-Fi |
 | Sound level and battery on the bar | ✅ In the virtual machine the battery is the one of the PC around it |
 | Weather | 🎨 Example only |
+| Putting it on a USB stick | ⏳ The tool is tested on files, not on a real stick yet |
 | Starting a real PC from a USB stick | ⏳ Not tried yet |
+
+## Put it on a USB stick
+
+> [!WARNING]
+> **Everything on the stick is erased.** Copy what you want to keep off it first. Back up your PC too, before you start it from a stick for the first time.
+
+1. Plug in a USB stick of 4 GB or more, and start Docker Desktop.
+2. Double-click `Put Selmora on a stick.bat` in the [`OS`](OS) folder. The first time it builds the system for real PCs, which takes several minutes.
+3. Choose the stick, look at what is on it, and type `ERASE`. Windows asks for permission, then it writes and checks every byte.
+4. When Windows offers to format a drive, choose **Cancel**.
+
+- It only takes drives in a USB port. The disk Windows is on is refused, and so is a drive with your PC backup on it.
+- The stick starts empty: your files and logins from the virtual machine are not copied to it. The first start makes your space as big as the stick.
+- Writing it again erases the files and logins you saved in it.
+- Only your logins are encrypted. Anyone who finds the stick can read your other files on it.
+
+After changing the code, run `.\OS\write-stick.ps1 -Rebuild` for a new version.
 
 ## Back up your PC
 
