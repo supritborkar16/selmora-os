@@ -2,6 +2,8 @@
 # A new stick has 1 GB for your files. This stretches that space over the whole stick, while it is in use.
 # It only ever touches the drive your files are on right now, and only when that is a USB drive.
 set -e
+# The desktop first: a slow stick cannot do both at once.
+for i in $(seq 300); do [ -e /run/user/1000/desktop.up ] && break; sleep 1; done
 P=$(findmnt -nvo SOURCE /home/kit); p=${P#/dev/}
 [ "$(lsblk -dno PARTLABEL "$P")" = selmora-data ] || exit 0
 S=$(readlink -f "/sys/class/block/$p"); case $S in */usb[0-9]*) ;; *) exit 0 ;; esac

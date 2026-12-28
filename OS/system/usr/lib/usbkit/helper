@@ -21,8 +21,9 @@ HOME = Path.home()
 RUN = Path(os.environ['XDG_RUNTIME_DIR'])
 TRASH = HOME / '.local/share/Trash'
 WEB = Path('/opt/usbkit')
-VAULT = HOME / '.vault'                                    # what is on the stick: scrambled
-OPEN = Path(os.environ['XDG_RUNTIME_DIR']) / 'private'    # what it looks like unlocked: only while the PC is on
+PRIVATE = HOME / '.private'                                # the logins and history of Claude, Brave and Spotify
+VAULT = HOME / '.vault'                                    # where they were before, locked with a password
+OPEN = Path(os.environ['XDG_RUNTIME_DIR']) / 'private'    # that one opened, while its logins are moved out
 
 
 @web.middleware
@@ -192,7 +193,12 @@ async def stats(req):
 
 
 def vstate():
-    return 'open' if os.path.ismount(OPEN) else 'locked' if (VAULT / 'gocryptfs.conf').exists() else 'none'
+    """'locked' only on a stick from before 29 December 2026, until its logins are moved out."""
+    if not PRIVATE.is_dir():
+        if (VAULT / 'gocryptfs.conf').exists(): return 'locked'
+        PRIVATE.mkdir(mode=0o700)
+    (PRIVATE / 'claude').mkdir(mode=0o700, exist_ok=True)
+    return 'open'
 
 
 async def crypt(pw, *args):
@@ -204,31 +210,30 @@ async def crypt(pw, *args):
 
 
 async def vault(req):
+    """Logins need no password. The old locked area is opened one last time, copied out, and removed."""
     if req.method == 'GET':
         return web.json_response({'state': vstate()})
-    d = await req.json(); op, st = d['op'], vstate()
-    if op == 'reset':
-        if st != 'locked': raise ValueError('Nothing to clear.')
+    d = await req.json()
+    if vstate() != 'locked': return web.json_response({'state': 'open'})
+    if d['op'] == 'reset':
         await asyncio.to_thread(shutil.rmtree, VAULT)
         return web.json_response({'state': vstate()})
     pw = d['pw']
     if '\n' in pw or '\r' in pw: raise ValueError('That password cannot be used.')
-    if op == 'create':
-        if st != 'none': raise ValueError('There is already a locked area.')
-        if len(pw) < 8: raise ValueError('Use at least 8 characters.')
-        new = HOME / '.vault.new'
+    shut = lambda: asyncio.create_subprocess_exec('fusermount3', '-uzq', str(OPEN))
+    if os.path.ismount(OPEN) or OPEN.exists(): await (await shut()).wait()   # left over from a crash
+    OPEN.mkdir(mode=0o700, exist_ok=True)
+    r = await crypt(pw, '-ro', VAULT, OPEN)
+    if r == 12: raise ValueError('That password is not right.')
+    if r: raise ValueError('The locked area did not open.')
+    new = HOME / '.private.new'
+    try:
         if new.exists(): await asyncio.to_thread(shutil.rmtree, new)
-        new.mkdir(mode=0o700)
-        if await crypt(pw, '-init', new): raise ValueError('The locked area could not be made.')
-        new.rename(VAULT); st = 'locked'
-    if st == 'locked':
-        try: OPEN.mkdir(mode=0o700, exist_ok=True)
-        except OSError:   # left over from a crash
-            await (await asyncio.create_subprocess_exec('fusermount3', '-uzq', str(OPEN))).wait()
-        r = await crypt(pw, VAULT, OPEN)
-        if r == 12: raise ValueError('That password is not right.')
-        if r: raise ValueError('The locked area did not open.')
-        (OPEN / 'claude').mkdir(mode=0o700, exist_ok=True)
+        await asyncio.to_thread(shutil.copytree, OPEN, new, symlinks=True)
+        new.chmod(0o700); await asyncio.to_thread(os.sync); new.rename(PRIVATE); await asyncio.to_thread(os.sync)
+    except (OSError, shutil.Error): raise ValueError('Your logins could not be moved. They are still in the locked area. Is the stick full?')
+    finally: await (await shut()).wait()
+    await asyncio.to_thread(shutil.rmtree, VAULT, True)   # only now that the copy is safe
     return web.json_response({'state': vstate()})
 
 
@@ -245,7 +250,7 @@ async def program(req):
         await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'focus', 'app_id:chrome-127.0.0.1__-Default', env=env)).wait()
         return web.json_response({})
     if d['n'] not in PROGRAMS: raise ValueError('Unknown program.')
-    if vstate() != 'open': raise ValueError('Unlock it with your password first.')
+    if vstate() != 'open': raise ValueError('Open it on the desktop first.')
     p = await asyncio.create_subprocess_exec('/usr/lib/usbkit/open', d['n'], env=env)
     if await p.wait(): raise ValueError('It did not open. Try again.')
     return web.json_response({})
@@ -456,6 +461,7 @@ async def power(req):
 
 async def home(req): return web.FileResponse(WEB / 'desktop.html')
 
+vstate()   # makes the folder for the logins, so links work before any program was opened
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
                 web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.get('/api/sound', sound), web.post('/api/sound', sound), *backup.routes(free), web.static('/', WEB)])

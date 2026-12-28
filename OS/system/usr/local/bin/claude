@@ -1,6 +1,6 @@
 #!/bin/bash
-# Claude Code, with everything it remembers (login, history) kept in the locked area.
-P=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/private
-mountpoint -q "$P" || { echo 'Claude is locked. Open Claude on the desktop and type your password first.'; exit 1; }
+# Claude Code, with everything it remembers (login, history) kept in one folder on the stick.
+P=$HOME/.private
+[ -d "$P" ] || { echo 'Open Claude on the desktop once first.'; exit 1; }
 export CLAUDE_CONFIG_DIR=$P/claude DISABLE_AUTOUPDATER=1 BROWSER=/usr/lib/usbkit/browser
 exec /usr/bin/claude "$@"

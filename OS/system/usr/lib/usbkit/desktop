@@ -4,13 +4,14 @@
 R=$XDG_RUNTIME_DIR; n=0
 now() { cut -d. -f1 /proc/uptime; }
 while :; do
-  D=/home/kit/.usbkit; X=
-  rm -rf "$R/safe" "$R/desktop.up"
+  # The browser behind the page writes hundreds of small files, which takes minutes on a slow stick. They live in memory.
+  # Only what the desktop itself saves goes to the stick: your settings and your own wallpapers.
+  D=$R/page X=; K=/home/kit/.usbkit/Default
+  rm -rf "$R/safe" "$R/desktop.up" "$D"
   # "selmora.plain" comes from the start menu: safe mode by choice.
   if [ $n -ge 3 ] || grep -qw selmora.plain /proc/cmdline; then D=$R/safe X=--disable-gpu; fi
-  mkdir -p "$D"
-  # A PC switched off without warning leaves these locks behind.
-  rm -f "$D/SingletonLock" "$D/SingletonSocket" "$D/SingletonCookie"
+  mkdir -p "$D/Default"
+  if [ -z "$X" ]; then for i in 'Local Storage' IndexedDB; do mkdir -p "$K/$i"; ln -s "$K/$i" "$D/Default/$i"; done; fi
   t=$(now)
   # --app: a window without tabs, so keys like Ctrl+W go to the desktop and cannot close it.
   /usr/bin/chromium --kiosk --app="http://127.0.0.1:7070/?k=$USBKIT_KEY" --ozone-platform=wayland --user-data-dir="$D" \

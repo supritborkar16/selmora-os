@@ -11,9 +11,18 @@ ln -sf /run/NetworkManager/resolv.conf /rootfs/etc/resolv.conf
 mkdir -p esp/live esp/EFI/BOOT esp/EFI/debian
 cp /rootfs/boot/vmlinuz-* esp/live/vmlinuz
 cp /rootfs/boot/initrd.img-* esp/live/initrd.img
-mksquashfs /rootfs esp/live/filesystem.squashfs -comp zstd -Xcompression-level "${ZLEVEL:-15}" -b 256K -noappend -no-progress -quiet \
+# first.txt lists what every start reads. It goes at the front of the system, so a slow stick can read it in one go.
+Z=(-comp zstd -Xcompression-level "${ZLEVEL:-15}" -b 256K -noappend -no-progress -quiet)
+( cd /rootfs; while read -r p; do case $p in ''|'#'*) ;; *) compgen -G "$p" || true ;; esac; done < /first.txt ) | sort -u > first
+[ "$(wc -l < first)" -gt 200 ]   # an empty list would only make it slow again, and nobody would notice
+sed 's/[\\ ]/\\&/g; s/$/ 100/' first > order
+tar -C /rootfs --no-recursion -cf - -T first | tar -xf - --one-top-level=only
+mksquashfs only only.sq "${Z[@]}"; FIRST=$(( $(stat -c %s only.sq) / 1048576 + 8 )); rm -rf only only.sq
+mksquashfs /rootfs esp/live/filesystem.squashfs "${Z[@]}" -sort order \
   -wildcards -e 'boot/initrd.img-*' 'boot/vmlinuz-*' 'usr/share/doc/*' 'usr/share/man/*' 'usr/share/info/*' \
   'usr/share/lintian/*' 'var/log/*' 'tmp/*' 'usr/sbin/policy-rc.d' 'var/lib/dbus/machine-id' '.dockerenv'
+# How many MB that is, and where the list of all files starts.
+python3 -c "import struct;print($FIRST, struct.unpack_from('<Q', open('esp/live/filesystem.squashfs','rb').read(96), 64)[0] >> 20)" | tee esp/live/first
 cp /usr/lib/shim/shimx64.efi.signed esp/EFI/BOOT/BOOTX64.EFI
 cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed esp/EFI/BOOT/grubx64.efi
 cp /grub.cfg esp/EFI/debian/grub.cfg

@@ -1,0 +1,17 @@
+#!/bin/sh
+# Reads the part of the system that every start needs into memory, in one go. Slow sticks are quick at that, and very slow
+# at the thousands of small pieces a start would otherwise ask for. pack.sh puts that part first and writes down its size.
+[ "$1" = prereqs ] && exit 0
+L=/run/live/medium/live; F=$L/filesystem.squashfs
+[ -r $L/first ] && [ -r $F ] || exit 0
+read first tail < $L/first
+# Too little memory to keep it: do not bother.
+[ "$(awk '/^MemAvailable/{print int($2/1024)}' /proc/meminfo)" -gt $((first * 3)) ] || exit 0
+say() { grep -q systemd.show_status=true /proc/cmdline || selmora-say "$1"; }
+dd if=$F of=/dev/null bs=1M skip="$tail" 2>/dev/null
+i=0; while [ $i -lt "$first" ]; do
+  say "Loading $((i * 100 / first))%"
+  dd if=$F of=/dev/null bs=1M skip=$i count=8 2>/dev/null || break; i=$((i + 8))
+done
+say 'Opening the desktop...'
+exit 0

@@ -51,7 +51,7 @@ RUN apt-get update && apt-get install -y python3 python3-aiohttp procps nano les
 RUN apt-get update && apt-get install -y gocryptfs fuse3 git && apt-get distclean
 RUN --mount=from=claude,source=/claude-code.deb,target=/tmp/claude-code.deb dpkg -i /tmp/claude-code.deb && test -x /usr/bin/claude
 # labwc puts app windows above the desktop, wlrctl brings them forward, pipewire is the sound.
-RUN apt-get update && apt-get install -y labwc wlrctl pipewire pipewire-pulse pipewire-alsa wireplumber alsa-ucm-conf alsa-topology-conf && apt-get distclean
+RUN apt-get update && apt-get install -y labwc wlrctl swaybg pipewire pipewire-pulse pipewire-alsa wireplumber alsa-ucm-conf alsa-topology-conf && apt-get distclean
 # The system is read-only, so the update sources and jobs these packages add have no use here.
 RUN --mount=from=brave,source=/debs,target=/tmp/brave --mount=from=spotify,source=/spotify.deb,target=/tmp/spotify.deb \
     apt-get update && apt-get install -y /tmp/brave/*.deb /tmp/spotify.deb && apt-get distclean \
@@ -67,7 +67,7 @@ COPY OS/fonts/*.ttf /usr/share/fonts/truetype/usbkit/
 COPY OS/system/ /
 RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \
  && chmod -x /etc/adjtime /etc/systemd/logind.conf.d/* /etc/sysctl.d/* /etc/systemd/zram-generator.conf /etc/default/earlyoom \
- && chmod 755 /usr/lib/usbkit/* /usr/local/bin/* /etc/initramfs-tools/hooks/selmora \
+ && chmod 755 /usr/lib/usbkit/* /usr/local/bin/* /etc/initramfs-tools/hooks/selmora /etc/initramfs-tools/scripts/*/selmora \
  && sed -i -E 's#^Exec=/usr/bin/brave-browser-stable( --incognito)?#Exec=/usr/lib/usbkit/open#' /usr/share/applications/*rave*.desktop \
  && mkdir -p /etc/skel/Documents /etc/skel/Pictures /etc/skel/Music /etc/skel/Projects \
  && useradd -m -u 1000 -s /bin/bash -G video,audio,render,netdev kit && passwd -l kit && passwd -l root \
@@ -76,7 +76,8 @@ RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/p
  && systemctl disable NetworkManager-wait-online.service \
  && systemctl mask getty@tty1.service systemd-firstboot.service ldconfig.service apt-daily.timer apt-daily-upgrade.timer \
       dpkg-db-backup.timer e2scrub_all.timer e2scrub_reap.service \
- && echo LANG=C.UTF-8 > /etc/default/locale && fc-cache -f \
+ && echo LANG=C.UTF-8 > /etc/default/locale \
+ && find /usr/share/fonts -exec touch -d 2026-01-01 {} + && fc-cache -f \
  && echo 'COMPRESS=zstd' > /etc/initramfs-tools/conf.d/usbkit && update-initramfs -u -k all
 ARG TZ=UTC
 # Windows still uses some old time zone names; tzdata-legacy knows them.
@@ -95,7 +96,7 @@ FROM debian:trixie-slim AS pack
 RUN apt-get update && apt-get install -y --no-install-recommends squashfs-tools dosfstools mtools e2fsprogs fdisk \
     python3-minimal qemu-utils grub-pc-bin grub-common grub-efi-amd64-signed shim-signed && apt-get distclean
 COPY --from=root / /rootfs
-COPY OS/pack.sh OS/grub.cfg /
+COPY OS/pack.sh OS/grub.cfg OS/first.txt /
 ARG DATA_MB=1024
 # A test build can pack lightly, which is much faster: --build-arg ZLEVEL=1
 ARG ZLEVEL=15

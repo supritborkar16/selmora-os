@@ -1,0 +1,14 @@
+#!/bin/sh
+# Says that Selmora is starting, as soon as there is a screen. A black screen looks broken.
+[ "$1" = prereqs ] && exit 0
+cat > /bin/selmora-say <<'S'
+#!/bin/sh
+# selmora-say TEXT: puts TEXT in the middle of the screen, under the name.
+set -- "$1" $(stty size < /dev/tty1 2>/dev/null); r=${2:-25} c=${3:-80}; [ "$r" -gt 5 ] && [ "$c" -gt 9 ] || r=25 c=80
+at() { printf '\033[%d;1H\033[2K\033[%d;%dH%s' "$1" "$1" $(( (c - ${#2}) / 2 + 1 )) "$2"; }
+{ printf '\033[?25l'; at $((r / 2 - 1)) 'S E L M O R A'; at $((r / 2 + 1)) "$1"; } > /dev/tty1 2>/dev/null
+exit 0
+S
+chmod +x /bin/selmora-say
+grep -q systemd.show_status=true /proc/cmdline || { printf '\033[2J' > /dev/tty1; selmora-say 'Starting...'; } 2>/dev/null
+exit 0

@@ -14,6 +14,9 @@ L=/run/usbkit; t=$(cut -d. -f1 /proc/uptime); echo "$t" >> $L/starts
 { [ -e $L/soft ] || grep -qw selmora.plain /proc/cmdline; } && export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
 # No graphics card for 3D (a plain virtual machine): draw with the processor.
 [ -e /dev/dri/renderD128 ] || export WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
+# What you see until the desktop page is there.
+( for i in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break; sleep .1; done
+  WAYLAND_DISPLAY=wayland-0 exec swaybg -m fit -c 060606 -i /opt/usbkit/loading.png ) >/dev/null 2>&1 &
 T=
 [ -e /dev/virtio-ports/usbkit.test ] && systemd-detect-virt -q --vm && T='--remote-debugging-port=9222 --remote-allow-origins=*'
 # When a program is closed or put away, no window has the keyboard. Give it back to the desktop.

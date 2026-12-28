@@ -190,22 +190,21 @@ setTimeout(()=>requestIdleCallback(()=>document.fonts.load('15px "Cascadia Mono"
   const h=el('<div class="mono" style="position:fixed;left:-9999px;width:600px;height:300px"></div>');B.append(h);const t=new Terminal({fontFamily:'"Cascadia Mono",monospace',fontSize:15,lineHeight:1.15,allowTransparency:true,theme:inks()});
   t.open(h);t.write('kit',()=>setTimeout(()=>{t.dispose();h.remove()},200))}),{timeout:4000}),1500);
 
-// ---------- The locked area. Every login on the stick lives there, and one password opens it for all of them.
+// ---------- Logins need no password. Only a stick from before that asks for its old one, a last time, to move them out.
 function locked(b,w,go){
   const app=w.app.n;
   const card=(title,text,fields,btn,ok,more='')=>{b.innerHTML=`<form style="min-height:100%;display:grid;place-content:center;justify-items:center;gap:.9rem;text-align:center"><div class="shape" style="width:4.2rem;height:4.2rem;background:var(--p);color:var(--op);display:grid;place-items:center;font-size:1.7rem">${ic(w.app.i)}</div><b style="font-size:1.35rem">${title}</b><p class="dm" style="max-width:26rem">${text}</p>${fields.map(f=>`<input class="field" type="password" placeholder="${f}" aria-label="${f}" autocomplete="off" style="width:min(22rem,80%)">`).join('')}<p data-err role="alert" style="min-height:1.4em;color:var(--t)"></p><div class="row"><button class="btn">${btn}</button>${more}</div></form>`;
     const f=b.firstChild,i=[...f.querySelectorAll('input')],er=f.querySelector('[data-err]'),bt=f.querySelector('.btn');
     f.onsubmit=async e=>{e.preventDefault();if(bt.disabled)return;bt.disabled=true;er.textContent='';try{await ok(...i.map(x=>x.value))}catch(x){er.textContent=x.message;i.forEach(q=>q.value='');i[0]?.focus()}bt.disabled=false};
     setTimeout(()=>{if(!B.classList.contains('locked')&&desks[cur].on===w)i[0]?.focus()},80);return f};
-  const make=()=>card('Make a password for your logins','It locks your Claude, Brave and Spotify logins on this stick, so nobody who finds the stick can use them. It cannot be recovered. If you forget it, you sign in again.',['New password','Same password again'],'Lock it',async(p,q)=>{if(p!==q)throw Error('The two passwords are different.');await API('vault',{op:'create',pw:p});go()});
-  const unlock=()=>{card(app+' is locked','Type the password you made for this stick. It opens Claude, Brave and Spotify until you shut down.',['Password'],'Unlock',async p=>{await API('vault',{op:'open',pw:p});go()},'<button type="button" class="btn q" data-k="forgot">Forgot it</button>').querySelector('[data-k=forgot]').onclick=()=>card('Start over?','This deletes the Claude, Brave and Spotify logins on this stick for good, with the Claude history and everything saved in Brave, such as bookmarks. Your files stay. You can then make a new password and sign in again.',[],'Delete and start over',async()=>{await API('vault',{op:'reset'});make()},'<button type="button" class="btn q" data-k="keep">Go back</button>').querySelector('[data-k=keep]').onclick=unlock};
-  API('vault').then(v=>({none:make,locked:unlock,open:go})[v.state](),e=>toast(e.message))}
+  const unlock=()=>{card(app+' is locked','Type the password you made for this stick one last time. After that, Claude, Brave and Spotify open without it.',['Password'],'Unlock',async p=>{await API('vault',{op:'open',pw:p});go()},'<button type="button" class="btn q" data-k="forgot">Forgot it</button>').querySelector('[data-k=forgot]').onclick=()=>card('Start over?','This deletes the Claude, Brave and Spotify logins on this stick for good, with the Claude history and everything saved in Brave, such as bookmarks. Your files stay. You can then sign in again.',[],'Delete and start over',async()=>{await API('vault',{op:'reset'});go()},'<button type="button" class="btn q" data-k="keep">Go back</button>').querySelector('[data-k=keep]').onclick=unlock};
+  API('vault').then(v=>({locked:unlock,open:go})[v.state](),e=>toast(e.message))}
 
 // ---------- Claude: the real Claude Code.
 APPS.claude.info='Ask, find, build';
 APPS.claude.make=(b,w)=>{named(w);locked(b,w,()=>shell(b,w,'&app=claude'+(w.arg?'&ask='+encodeURIComponent(w.arg):'')))};
 
-// ---------- Brave and Spotify: programs with windows of their own, above the desktop. Ours only unlocks and opens them.
+// ---------- Brave and Spotify: programs with windows of their own, above the desktop. Ours only opens them.
 IC.waves='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM7.200 9.600c3.300-1 6.900-.7 9.800.9M7.800 12.600c2.800-.8 5.700-.5 8 .8M8.400 15.500c2.200-.6 4.300-.4 6.200.6';
 for(const[k,n,i,info,c]of[['brave','Brave','globe','Browse the web',[25,'#e2502b']],['spotify','Spotify','waves','Music from your account',[145,'#1f9d4d']]]){
   APPC[k]=c;BASE.pins.splice(-2,0,k);

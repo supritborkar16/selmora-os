@@ -109,7 +109,7 @@ kit fetch             # about this system
 - It only takes drives in a USB port. The disk Windows is on is refused, and so is a drive with your PC backup on it.
 - The stick starts empty: your files and logins from the virtual machine are not copied to it. The first start makes your space as big as the stick.
 - Writing it again erases the files and logins you saved in it.
-- Only your logins are encrypted. Anyone who finds the stick can read your other files on it.
+- Nothing on it is locked. Anyone who finds the stick can read your files and use the Claude, Brave and Spotify logins on it.
 
 After changing the code, run `.\OS\write-stick.ps1 -Rebuild` for a new version.
 
@@ -190,11 +190,11 @@ flowchart TD
     D --> H["Brave, Spotify<br/>windows above it"]
     D <--> E["Helper<br/>terminal, files, power"]
     E --> F[("Your space<br/>files and settings")]
-    E --> G[("Locked vault<br/>your logins")]
+    E --> G[("Your logins<br/>no password")]
 ```
 
 - **The system is read-only.** Your files and settings have their own part of the disk.
-- **The Claude, Brave and Spotify logins are encrypted** with gocryptfs and open only with your password.
+- **The Claude, Brave and Spotify logins need no password.** They stay on the stick, so keep it safe.
 - **The desktop is plain HTML, CSS and JavaScript,** with no framework and no build step.
 
 | Folder | Holds |
