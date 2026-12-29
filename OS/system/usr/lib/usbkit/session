@@ -4,7 +4,7 @@
 # The helper is what makes the terminal and files real. Only this desktop gets the key to it.
 USBKIT_KEY=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 READY=$XDG_RUNTIME_DIR/usbkit.ready; rm -f "$READY"
-export USBKIT_KEY
+export USBKIT_KEY XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=labwc   # login only knows about the text screen it started on
 ( while :; do /usr/lib/usbkit/helper; sleep 1; done ) &
 
 export XCURSOR_THEME=DMZ-White XCURSOR_SIZE=24

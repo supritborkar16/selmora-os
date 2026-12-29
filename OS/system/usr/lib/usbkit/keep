@@ -1,0 +1,170 @@
+#!/usr/bin/python3
+"""Keeps Brave's folder in memory and writes only what changed back to the stick.
+
+Brave saves small things many times a minute. On a cheap stick each one takes about 0.2 seconds, and everything else waits.
+Written back: every 10 minutes, when Brave closes, and when the PC is switched off. Losing power loses 10 minutes at most.
+
+A write to the stick is all or nothing. The new files are put beside the old ones first, then "done" is written, and only
+then do they take their places. A start that finds "done" finishes the job; without it the half-written files are thrown away.
+"""
+import ctypes, json, os, shutil, signal, threading, time
+from pathlib import Path
+
+HOME = Path.home()
+RAM = Path(os.environ.get('KEEP_RAM', '/run/keep'))       # its own piece of memory, see run-keep.mount
+STATE, LIVE, STAGE = RAM / 'state', RAM / 'brave', RAM / 'stage'   # "open" reads STATE: ram or stick
+SRC = HOME / '.private/config/BraveSoftware/Brave-Browser'
+NEXT = SRC.with_name('Brave-Browser.next')
+EVERY = int(os.environ.get('KEEP_EVERY', 600))
+MOST = 1 << 30
+# Made again by Brave when they are missing. Only at the top or in a profile: an add-on may use the same names.
+SKIP = {'Cache', 'Code Cache', 'GPUCache', 'GrShaderCache', 'GraphiteDawnCache', 'ShaderCache', 'DawnCache', 'DawnGraphiteCache',
+        'DawnWebGPUCache', 'Crash Reports', 'Crashpad', 'BrowserMetrics', 'DeferredBrowserMetrics'}
+C = ctypes.CDLL(None, use_errno=True)
+
+
+def say(*a): print(*a, flush=True)
+
+
+def files(top):
+    """Every normal file below top, as {name: (size, time)}."""
+    out = {}
+    for d, dirs, names in os.walk(top):
+        rel = os.path.relpath(d, top); deep = 0 if rel == '.' else rel.count('/') + 1
+        if deep < 2: dirs[:] = [x for x in dirs if x not in SKIP]
+        for n in names:
+            p = os.path.join(d, n)
+            try: s = os.lstat(p)
+            except FileNotFoundError: continue
+            if s.st_mode & 0o170000 == 0o100000 and not n.startswith('Singleton'):
+                out[os.path.relpath(p, top)] = s.st_size, s.st_mtime_ns
+    return out
+
+
+def copy(a, b, names):
+    for n in names:
+        (b / n).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(a / n, b / n)
+
+
+def flush(p):
+    fd = os.open(p, os.O_RDONLY)
+    try:
+        if C.syncfs(fd): raise OSError(ctypes.get_errno(), 'The stick did not take it')
+    finally: os.close(fd)
+
+
+def finish():
+    """Puts a complete write in its place, or throws away an incomplete one. Safe to do twice."""
+    if (NEXT / 'done').exists():
+        for n in json.loads((NEXT / 'done').read_text()): (SRC / n).unlink(missing_ok=True)
+        for d, _, names in os.walk(NEXT / 'new'):
+            to = SRC / os.path.relpath(d, NEXT / 'new'); to.mkdir(parents=True, exist_ok=True)
+            for n in names: os.replace(os.path.join(d, n), to / n)
+        flush(SRC); (NEXT / 'done').unlink()
+    if NEXT.exists(): shutil.rmtree(NEXT)
+
+
+def brave():
+    """The parts of Brave that write to its folder, the main one first."""
+    main, out = [], []
+    for p in Path('/proc').glob('[0-9]*'):
+        try:
+            if p.stat().st_uid != os.getuid(): continue
+            c = (p / 'cmdline').read_bytes().replace(b'\0', b' ')
+        except OSError: continue
+        if not c.startswith(b'/opt/brave.com/brave/brave '): continue
+        if b' --type=' not in c:
+            if f'--user-data-dir={LIVE}'.encode() in c: main.append(int(p.name))
+        # Not the sound: stopping that one can be heard.
+        elif b' --type=utility' in c and b'AudioService' not in c: out.append(int(p.name))
+    return main + out if main else []
+
+
+def running():
+    """The same question as brave(), but cheap enough to ask every few seconds: Brave leaves a note "name-number" while it runs."""
+    try: os.kill(int(os.readlink(LIVE / 'SingletonLock').rsplit('-', 1)[1]), 0); return True
+    except (OSError, ValueError, IndexError): return False
+
+
+def send(pids, sig):
+    for p in pids:
+        try: os.kill(p, sig)
+        except ProcessLookupError: pass
+
+
+def save():
+    shutil.rmtree(STAGE, ignore_errors=True); STAGE.mkdir()
+    pids = brave()
+    try:
+        # Brave stands still for a moment, so files that belong together are copied together.
+        send(pids, signal.SIGSTOP)
+        now = files(LIVE); old = files(SRC)
+        new = [n for n in now if old.get(n) != now[n]]; gone = [n for n in old if n not in now]
+        if 'Local State' in old and 'Local State' not in now: raise OSError('The folder in memory is not complete')
+        if pids: copy(LIVE, STAGE, new)   # closed: straight from its own folder, nothing changes there any more
+    finally: send(pids, signal.SIGCONT)
+    if new or gone:
+        t = time.monotonic(); SRC.mkdir(parents=True, exist_ok=True)
+        try:
+            if NEXT.exists(): finish()
+            (NEXT / 'new').mkdir(parents=True); copy(STAGE if pids else LIVE, NEXT / 'new', new); flush(NEXT)
+            (NEXT / 'half').write_text(json.dumps(gone)); flush(NEXT)
+            os.rename(NEXT / 'half', NEXT / 'done'); flush(NEXT)
+        except OSError:
+            if not (NEXT / 'done').exists(): shutil.rmtree(NEXT, ignore_errors=True)   # a full stick: give the space back
+            raise
+        finish()
+        say(f'Saved {len(new)} files, {sum(now[n][0] for n in new) >> 10} KB, removed {len(gone)}, in {time.monotonic() - t:.1f} s')
+    shutil.rmtree(STAGE, ignore_errors=True)
+
+
+def decide(what):
+    """The first to write it decides: "open" writes "stick" when it had to wait too long."""
+    try:
+        with open(STATE, 'x') as f: f.write(what + '\n')
+    except FileExistsError: pass
+    return STATE.read_text().strip()
+
+
+def load():
+    finish()
+    # Someone already moved this folder by hand, or with the brave-ram service from before this was built in. Leave it to them.
+    if any(p.is_symlink() for p in (SRC, SRC.parent)) or os.path.lexists(HOME / '.config/systemd/user/default.target.wants/brave-ram.service'):
+        say('Brave is looked after by something else.'); return decide('stick')
+    have = files(SRC); size = sum(s for s, _ in have.values())
+    free = next(int(x.split()[1]) for x in open('/proc/meminfo') if x.startswith('MemAvailable')) << 10
+    if size > min(MOST, free // 3):
+        say(f'Not enough memory to keep {size >> 20} MB.'); return decide('stick')
+    t = time.monotonic(); shutil.rmtree(LIVE, ignore_errors=True); LIVE.mkdir(mode=0o700); copy(SRC, LIVE, have)
+    say(f'Loaded {len(have)} files, {size >> 20} MB, in {time.monotonic() - t:.1f} s'); return decide('ram')
+
+
+def main():
+    os.umask(0o077)
+    # The desktop first: a slow stick cannot do both at once.
+    up = Path(f'/run/user/{os.getuid()}/desktop.up')
+    for _ in range(300):
+        if up.exists() or 'KEEP_RAM' in os.environ or STATE.exists(): break
+        time.sleep(1)
+    # Started again after a crash: what is in memory is newer than the stick, so it stays.
+    if (STATE.read_text().strip() if STATE.exists() else load()) != 'ram': return
+    end = threading.Event(); signal.signal(signal.SIGTERM, lambda *_: end.set())
+    send(brave(), signal.SIGCONT)   # in case that crash was in the middle of a copy
+    last, was = time.monotonic(), True
+    while not end.wait(3):
+        on = running()
+        if on == was and not (on and time.monotonic() - last > EVERY): continue
+        if on and not was: last, was = time.monotonic(), True; continue
+        try: save(); was = on
+        except OSError as e: say('Not saved, trying again later:', e); end.wait(30)
+        last = time.monotonic()
+    if p := brave():
+        send(p[:1], signal.SIGTERM)
+        for _ in range(100):
+            if not brave(): break
+            time.sleep(.1)
+    save()
+
+
+if __name__ == '__main__': main()

@@ -25,6 +25,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certifi
  && echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/spotify.asc] https://repository.spotify.com stable non-free' > /etc/apt/sources.list.d/spotify.list \
  && apt-get update && cd /tmp && apt-get download spotify-client && mv spotify-client_*.deb /spotify.deb
 
+# The Claude app, signed with the same key as Claude Code.
+FROM debian:trixie-slim AS claudeapp
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
+ && curl -fsSL https://downloads.claude.ai/claude-desktop/key.asc -o /etc/apt/keyrings/claude-desktop.asc \
+ && test "$(gpg --show-keys --with-colons /etc/apt/keyrings/claude-desktop.asc | awk -F: '$1=="fpr"{print $10}')" = 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE \
+ && echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/claude-desktop.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main' > /etc/apt/sources.list.d/claude-desktop.list \
+ && apt-get update && cd /tmp && apt-get download claude-desktop && mv claude-desktop_*.deb /claude-desktop.deb
+
 FROM debian:trixie-slim AS root
 ENV DEBIAN_FRONTEND=noninteractive
 RUN printf 'Acquire::Languages "none";\nAPT::Install-Recommends "false";\n' > /etc/apt/apt.conf.d/90small \
@@ -63,17 +71,30 @@ RUN apt-get update && apt-get install -y systemd-zram-generator earlyoom && apt-
 RUN apt-get update && apt-get install -y restic && apt-get distclean
 # For making your space as big as the stick, see /usr/lib/usbkit/grow.
 RUN apt-get update && apt-get install -y fdisk e2fsprogs && apt-get distclean
+# Bluetooth, and which Wi-Fi channels each country allows.
+RUN apt-get update && apt-get install -y bluez libspa-0.2-bluetooth python3-dbus-fast wireless-regdb pipewire-bin && apt-get distclean
+# For finding out what is wrong: is there a network, what is this file.
+# Pictures of the screen: slurp marks a part, grim takes it, wl-clipboard makes it ready to paste.
+RUN apt-get update && apt-get install -y iputils-ping file grim slurp wl-clipboard && apt-get distclean
+# What opens above every program, such as Alt+Tab and the clipboard, see "overlay". The last two are for a second screen.
+RUN apt-get update && apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wlr-randr wl-mirror && apt-get distclean
+# The Claude app. gnome-keyring is where it keeps its sign-in. Its Cowork part needs a virtual machine program, left out to save space.
+RUN --mount=from=claudeapp,source=/claude-desktop.deb,target=/tmp/claude-desktop.deb \
+    echo 'CLAUDE_DESKTOP_ADD_REPO="false"' > /etc/default/claude-desktop \
+ && apt-get update && apt-get install -y /tmp/claude-desktop.deb gnome-keyring && apt-get distclean && test -x /usr/bin/claude-desktop
 COPY OS/fonts/*.ttf /usr/share/fonts/truetype/usbkit/
 COPY OS/system/ /
-RUN chmod -x /etc/systemd/system/*.service /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \
- && chmod -x /etc/adjtime /etc/systemd/logind.conf.d/* /etc/sysctl.d/* /etc/systemd/zram-generator.conf /etc/default/earlyoom \
+RUN chmod -x /etc/systemd/system/*.service /etc/systemd/system/*.mount /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \
+ && chmod -x /etc/adjtime /etc/NetworkManager/conf.d/* /etc/modprobe.d/selmora.conf /etc/systemd/logind.conf.d/* /etc/sysctl.d/* /etc/systemd/zram-generator.conf /etc/default/earlyoom \
  && chmod 755 /usr/lib/usbkit/* /usr/local/bin/* /etc/initramfs-tools/hooks/selmora /etc/initramfs-tools/scripts/*/selmora \
  && sed -i -E 's#^Exec=/usr/bin/brave-browser-stable( --incognito)?#Exec=/usr/lib/usbkit/open#' /usr/share/applications/*rave*.desktop \
+ && sed -i 's#^Exec=claude-desktop#Exec=/usr/lib/usbkit/open claudeapp#' /usr/share/applications/com.anthropic.Claude.desktop && grep -q '^Exec=/usr/lib/usbkit/open claudeapp' /usr/share/applications/com.anthropic.Claude.desktop \
  && mkdir -p /etc/skel/Documents /etc/skel/Pictures /etc/skel/Music /etc/skel/Projects \
- && useradd -m -u 1000 -s /bin/bash -G video,audio,render,netdev kit && passwd -l kit && passwd -l root \
+ && useradd -m -u 1000 -s /bin/bash -G video,audio,render,netdev,bluetooth,systemd-journal kit && passwd -l kit && passwd -l root \
  && systemctl set-default graphical.target \
- && systemctl enable kiosk.service usbkit-test.service selmora-grow.service NetworkManager systemd-timesyncd earlyoom \
+ && systemctl enable kiosk.service usbkit-test.service selmora-grow.service selmora-keep.service NetworkManager bluetooth systemd-timesyncd earlyoom \
  && systemctl disable NetworkManager-wait-online.service \
+ && systemctl --global mask gnome-keyring-daemon.service gnome-keyring-daemon.socket \
  && systemctl mask getty@tty1.service systemd-firstboot.service ldconfig.service apt-daily.timer apt-daily-upgrade.timer \
       dpkg-db-backup.timer e2scrub_all.timer e2scrub_reap.service \
  && echo LANG=C.UTF-8 > /etc/default/locale \
@@ -87,7 +108,7 @@ COPY ["OS sample/desktop.html", "/opt/usbkit/"]
 COPY ["OS sample/engine", "/opt/usbkit/engine/"]
 COPY ["OS sample/walls", "/opt/usbkit/walls/"]
 # The sample stays as it is; the real parts are slipped in just before its last script.
-RUN cd /opt/usbkit && sed -i 's|<script src="engine/shell.js">|<link rel="stylesheet" href="engine/xterm.css"><script src="engine/xterm.js"></script><script src="engine/xterm-addon-fit.js"></script><script src="engine/real.js"></script>&|' desktop.html \
+RUN cd /opt/usbkit && sed -i 's|<script src="engine/shell.js">|<link rel="stylesheet" href="engine/xterm.css"><script src="engine/xterm.js"></script><script src="engine/xterm-addon-fit.js"></script><script src="engine/real.js"></script><script src="engine/media.js"></script><script src="engine/weather.js"></script><script src="engine/keys.js"></script>&|' desktop.html \
  && grep -q 'real.js' desktop.html
 # The processor and memory numbers are real here, so they are not called an example.
 RUN cd /opt/usbkit/engine && sed -i -E "s/ \((example|EXAMPLE)\)//g; s/'(EXAMPLE|Example)'/''/g" more.js shells.js
@@ -118,6 +139,12 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 instal
 COPY --from=cursor /cursor.so /
 COPY OS/vm/ /
 ENTRYPOINT ["bash", "/start.sh"]
+
+# For write-stick.ps1: gives an older stick a new layout with your files kept.
+FROM debian:trixie-slim AS move
+RUN apt-get update && apt-get install -y --no-install-recommends e2fsprogs fdisk python3-minimal && apt-get distclean
+COPY OS/vm/move.sh /
+ENTRYPOINT ["bash", "/move.sh"]
 
 # For OS/test: a throwaway machine that is broken on purpose.
 FROM vm AS test

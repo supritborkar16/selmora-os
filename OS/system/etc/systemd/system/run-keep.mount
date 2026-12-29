@@ -1,0 +1,8 @@
+[Unit]
+Description=Memory for programs that write too often for a stick
+
+[Mount]
+What=tmpfs
+Where=/run/keep
+Type=tmpfs
+Options=mode=0700,uid=1000,gid=1000,nosuid,nodev,size=1500M

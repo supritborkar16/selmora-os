@@ -1,5 +1,5 @@
 #!/bin/sh
-# Opens Brave or Spotify, or brings it forward when it is already open. Also takes a web address.
+# Opens Brave, Spotify or the Claude app, or brings it forward when it is already open. Also takes a web address.
 # Logins and history stay on the stick without a password, like Claude's: the owner chose that. Downloads go to the normal Downloads folder.
 # Copies of web pages stay in memory: a slow stick has enough to do.
 P=$HOME/.private; [ -d "$P" ] || exit 1
@@ -10,8 +10,10 @@ URL=
 case $1 in
   brave|"") ID=brave-browser ;;
   spotify) ID=spotify ;;
+  claudeapp) ID=com.anthropic.Claude URL=$2 ;;
   https://*|http://*) ID=brave-browser URL=$1 ;;
   spotify:*) ID=spotify URL=$1 ;;
+  claude:*) ID=com.anthropic.Claude URL=$1 ;;
   *) exit 1 ;;
 esac
 [ -z "$URL" ] && wlrctl toplevel focus "app_id:$ID" 2>/dev/null && exit 0
@@ -20,8 +22,20 @@ if [ $ID = spotify ]; then
   # Keep its saved songs small: the space on the stick is shared with your files.
   [ -e "$XDG_CONFIG_HOME/spotify/prefs" ] || echo 'storage.size=200' > "$XDG_CONFIG_HOME/spotify/prefs"
   setsid -f choom -n 800 -- /usr/bin/spotify --ozone-platform=wayland ${URL:+"--uri=$URL"} >/dev/null 2>&1
+elif [ $ID = com.anthropic.Claude ]; then
+  # The app only remembers a sign-in when a keyring is open. This one has no password, like the other logins here.
+  export XDG_DATA_HOME=$P/data CLAUDE_CONFIG_DIR=$P/claude; mkdir -p "$XDG_DATA_HOME"
+  pgrep -x claude-desktop >/dev/null || printf '\n' | setsid gnome-keyring-daemon --replace --unlock --components=secrets >/dev/null 2>&1
+  setsid -f choom -n 800 -- /usr/bin/claude-desktop --ozone-platform=wayland --password-store=gnome-libsecret ${URL:+"$URL"} >/dev/null 2>&1
 else
-  setsid -f choom -n 800 -- /usr/bin/brave-browser --ozone-platform=wayland --password-store=basic --no-first-run --hide-crash-restore-bubble \
+  # Brave's folder is kept in memory, see "keep". Right after a start it may still be on its way there.
+  K=/run/keep; D=
+  if [ -d $K ]; then
+    for i in $(seq 120); do [ -s $K/state ] && break; systemctl -q is-active selmora-keep || break; sleep 1; done
+    [ -s $K/state ] || ( set -C; echo stick > $K/state ) 2>/dev/null
+    [ "$(cat $K/state)" = ram ] && D=--user-data-dir=$K/brave
+  fi
+  setsid -f choom -n 800 -- /usr/bin/brave-browser $D --ozone-platform=wayland --password-store=basic --no-first-run --hide-crash-restore-bubble \
     --disk-cache-dir=/tmp/brave-cache --disk-cache-size=60000000 ${URL:+"$URL"} >/dev/null 2>&1
 fi
 # The first time takes long on a slow stick.

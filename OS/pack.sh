@@ -27,7 +27,8 @@ cp /usr/lib/shim/shimx64.efi.signed esp/EFI/BOOT/BOOTX64.EFI
 cp /usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed esp/EFI/BOOT/grubx64.efi
 cp /grub.cfg esp/EFI/debian/grub.cfg
 
-ESP_MB=$(( $(du -sm esp | cut -f1) + 64 ))
+# The system fills only a part of its room: a later, bigger one must still fit when write-stick.ps1 updates a stick.
+FS_MB=$(( $(du -sm esp | cut -f1) + 16 )); ESP_MB=$(( FS_MB + 240 ))
 truncate -s $(( 3 + ESP_MB + DATA_MB ))M disk.img
 sfdisk -q disk.img <<S
 label: gpt
@@ -35,8 +36,8 @@ start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649
 start=2MiB, size=${ESP_MB}MiB, type=uefi, name=USBKIT
 start=$((2+ESP_MB))MiB, size=${DATA_MB}MiB, type=linux, name=selmora-data
 S
-truncate -s ${ESP_MB}M esp.img; mkfs.vfat -F32 -n USBKIT esp.img >/dev/null; mcopy -s -i esp.img esp/* ::
-mkdir -p data; printf '/home/kit bind\n/etc/NetworkManager/system-connections bind\n' > data/persistence.conf
+truncate -s ${FS_MB}M esp.img; mkfs.vfat -F32 -n USBKIT esp.img >/dev/null; mcopy -s -i esp.img esp/* ::
+mkdir -p data; printf '/home/kit bind\n/etc/NetworkManager/system-connections bind\n/var/lib/bluetooth bind\n' > data/persistence.conf
 truncate -s ${DATA_MB}M data.img; mkfs.ext4 -q -L persistence -m 0 -d data data.img
 dd if=esp.img of=disk.img bs=1M seek=2 conv=notrunc,sparse status=none
 dd if=data.img of=disk.img bs=1M seek=$((2+ESP_MB)) conv=notrunc,sparse status=none

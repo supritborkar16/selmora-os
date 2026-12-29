@@ -9,11 +9,11 @@ HOST, PORT = '127.0.0.1', 7070
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((HOST, PORT)); s.listen(64)
 open(os.environ['XDG_RUNTIME_DIR'] + '/usbkit.ready', 'w').close()   # the browser may start now
 
-import asyncio, fcntl, hmac, json, pty, shutil, signal, struct, termios, time
+import asyncio, fcntl, hmac, json, pty, shutil, signal, struct, subprocess, termios, time
 from pathlib import Path
 from urllib.parse import quote, unquote
 from aiohttp import web, WSMsgType
-import backup
+import backup, media, panel, system, weather
 
 KEY = os.environ.pop('USBKIT_KEY')
 SELF = f'http://{HOST}:{PORT}'
@@ -37,7 +37,7 @@ async def guard(req, handler):
         raise r
     if not hmac.compare_digest(req.cookies.get('kit', ''), KEY):
         raise web.HTTPForbidden()
-    if (req.method != 'GET' or req.path in ('/api/term', '/api/alive')) and req.headers.get('Origin') != SELF:
+    if (req.method != 'GET' or req.path in ('/api/term', '/api/alive', '/api/hear')) and req.headers.get('Origin') != SELF:
         raise web.HTTPForbidden()
     try:
         r = await handler(req)
@@ -186,7 +186,7 @@ async def stats(req):
     tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
     bat = battery()
     return web.json_response({
-        'lamp': lit(), 'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
+        'up': float(read('/proc/uptime').split()[0]), 'lamp': lit(), 'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
         'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
         'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
         'bat': bat[0] if bat else None, 'plug': bat[1] if bat else True})
@@ -237,7 +237,7 @@ async def vault(req):
     return web.json_response({'state': vstate()})
 
 
-PROGRAMS = {'brave': 'brave-browser', 'spotify': 'spotify'}
+PROGRAMS = {'brave': 'brave-browser', 'spotify': 'spotify', 'claudeapp': 'com.anthropic.Claude'}
 
 
 async def hide():
@@ -249,12 +249,13 @@ async def hide():
 
 
 async def program(req):
-    """Opens Brave or Spotify above the desktop, or puts them out of sight."""
+    """Opens Brave, Spotify or the Claude app above the desktop, or puts them out of sight."""
     d = await req.json(); env = {'WAYLAND_DISPLAY': 'wayland-0'} | os.environ
     if d['op'] == 'hide':
         await hide()
         return web.json_response({})
-    if d['n'] not in PROGRAMS: raise ValueError('Unknown program.')
+    if d['n'] == 'signin': d['n'] = f'http://{system.CHECK}/nm'   # a Wi-Fi that wants a sign-in shows its own page here
+    elif d['n'] not in PROGRAMS: raise ValueError('Unknown program.')
     if vstate() != 'open': raise ValueError('Open it on the desktop first.')
     p = await asyncio.create_subprocess_exec('/usr/lib/usbkit/open', d['n'], env=env)
     if await p.wait(): raise ValueError('It did not open. Try again.')
@@ -269,7 +270,7 @@ class Shell:
     async def start(self, cmd, cwd):
         self.me, you = pty.openpty(); os.set_blocking(self.me, False)
         self.old, self.n, self.ws, self.end, self.ready = bytearray(), 0, None, None, asyncio.Event()
-        env = {k: v for k, v in os.environ.items() if not k.startswith(('LIBGL', 'WLR'))} | {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor'}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('LIBGL', 'WLR'))} | {'TERM': 'xterm-256color', 'COLORTERM': 'truecolor', 'WAYLAND_DISPLAY': 'wayland-0'}
         self.sh = await asyncio.create_subprocess_exec('choom', '-n', '800', '--', 'setsid', '-c', *cmd, stdin=you, stdout=you, stderr=you, cwd=cwd, env=env)
         os.close(you); self.job = asyncio.create_task(self.read())
         return self
@@ -321,6 +322,7 @@ async def term(req):
             ask = req.query.get('ask', '').strip()
             cmd = ['/usr/local/bin/claude'] + ([' ' + ask if ask.startswith('-') else ask] if ask else [])
             cwd = HOME / 'Projects'; cwd.mkdir(exist_ok=True)
+        elif req.query.get('run'): cmd = ['bash', '-ic', 'eval "$1"; exec bash', 'bash', req.query['run']]   # typed in Windows + R; the terminal stays open
         s = SHELLS[n] = await Shell().start(cmd, cwd)
     if s.end: s.end.cancel(); s.end = None
     sent = s.n; old = bytes(s.old)
@@ -362,7 +364,7 @@ async def alive(req):
         w = windows
         if (RUN / 'safe').is_dir() and w != '[]':   # safe mode: one of the other windows may be what broke it
             w = json.loads(w); w['w'] = [x for x in w['w'] if x['id'] in ('term', 'claude')]; w = json.dumps(w)
-        await ws.send_str(w)
+        await ws.send_str(w); await ws.send_str(media.current())
         async for m in ws:
             beat['t'] = time.monotonic()
             if m.type != WSMsgType.TEXT: continue
@@ -370,6 +372,7 @@ async def alive(req):
                 if not (RUN / 'safe').is_dir(): beat['bad'] = desktop()   # safe mode has nothing simpler to go to
             elif m.data == 'up': (RUN / 'desktop.up').touch()
             elif m.data[:1] == '{': windows = m.data
+            elif m.data[:1] == '@': panel.page(m.data[1:])   # for Alt+Tab and the other panels, see keys.js
     finally:
         pages.discard(ws)
         if not pages: beat['t'] = time.monotonic()
@@ -456,8 +459,11 @@ async def keys():
         for k in words:
             try:
                 if k in ('screen+', 'screen-', 'kbd+', 'kbd-', 'kbd'): light(k.rstrip('+-'), k[-1] if k[-1] in '+-' else '')
-                elif k in ('launch', 'over', 'files', 'settings', 'term', 'lock', 'close'):
-                    if k != 'close': await hide()
+                elif k in panel.WORDS: panel.key(k)
+                elif k in ('play', 'next', 'prev'):
+                    for ws in list(pages): await asyncio.wait_for(ws.send_str('!' + k), 2)
+                elif k in ('launch', 'over', 'files', 'settings', 'term', 'lock', 'close', 'claude', 'walls', 'full', 'shot', '1', '2', '3', '4', '5', *panel.PAGE):
+                    if k not in ('close', 'full', 'shot', *panel.STAY): await hide()
                     for ws in list(pages): await asyncio.wait_for(ws.send_str('!' + k), 2)
             except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as e: print('Key', k, 'did not work:', e, flush=True)
 
@@ -470,7 +476,7 @@ async def lamps():
 
 
 async def watching(app):
-    jobs = [asyncio.create_task(x()) for x in (watch, keys, lamps)]; yield
+    jobs = [asyncio.create_task(x()) for x in (watch, keys, lamps, system.watch_net)] + [asyncio.create_task(media.watch(pages, desktop)), asyncio.create_task(panel.watch(KEY, pages, hide))]; yield
     for j in jobs: j.cancel()
 
 
@@ -527,7 +533,7 @@ async def wifi(req):
             q = {'n': x[3], 'on': x[0] == '*', 'sig': int(x[1] or 0), 'lock': bool(x[2]), 'work': '802.1X' in x[2], 'known': x[3] in known}
             old = nets.get(x[3])   # one name can come from several boxes: keep the one in use, then the strongest
             if not old or (q['on'], q['sig']) > (old['on'], old['sig']): nets[x[3]] = q
-    return web.json_response({'on': on, 'has': has, 'wired': 'ethernet:connected' in dev,
+    return web.json_response({**system.NET, 'on': on, 'has': has, 'wired': 'ethernet:connected' in dev,
                               'nets': sorted(nets.values(), key=lambda q: (not q['on'], -q['sig']))[:30]})
 
 
@@ -543,8 +549,10 @@ async def power(req):
 async def home(req): return web.FileResponse(WEB / 'desktop.html')
 
 vstate()   # makes the folder for the logins, so links work before any program was opened
+# Claude Code may look at this screen and use it, after asking. See "screen".
+if (PRIVATE / 'claude').is_dir(): subprocess.Popen(['/usr/lib/usbkit/screen', 'register', PRIVATE / 'claude/.claude.json'])
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
-                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.post('/api/light', lamp), web.get('/api/sound', sound), web.post('/api/sound', sound), *backup.routes(free), web.static('/', WEB)])
+                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.post('/api/light', lamp), web.get('/api/sound', sound), web.post('/api/sound', sound), *backup.routes(free), *system.routes(lights, level), *media.routes(), *weather.routes(), *panel.routes(), web.static('/', WEB)])
 app.cleanup_ctx.append(watching)
 web.run_app(app, sock=s, print=None, access_log=None)

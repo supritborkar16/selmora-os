@@ -91,7 +91,7 @@ Pick the **lock screen** you like in Settings. Any key opens it.
 | :---: | --- | :---: | --- |
 | <kbd>Space</kbd> | Search | <kbd>1</kbd> to <kbd>5</kbd> | Switch desktop |
 | <kbd>Enter</kbd> | Terminal, on an empty desktop | <kbd>Tab</kbd> | See all desktops |
-| <kbd>C</kbd> | Claude | <kbd>F</kbd> | Window full screen |
+| <kbd>C</kbd> | Claude Code | <kbd>F</kbd> | Window full screen |
 | <kbd>W</kbd> | Wallpapers | <kbd>V</kbd> | Float a window |
 | <kbd>E</kbd> | Edit the desktop | <kbd>Q</kbd> | Close a window |
 | <kbd>P</kbd> | Next layout | <kbd>D</kbd> | Light or dark |
@@ -100,19 +100,36 @@ Pick the **lock screen** you like in Settings. Any key opens it.
 
 Every one of these except the number keys can be changed in Settings. While you type in the terminal, <kbd>Ctrl</kbd> + <kbd>Space</kbd> opens search.
 
-Brave and Spotify open in windows of their own. <kbd>Alt</kbd> + <kbd>Tab</kbd> moves between them, and the <kbd>Windows</kbd> key puts them away and shows the desktop.
+Brave, Spotify and the Claude Code app open in windows of their own. In search, **Claude Code** opens in the terminal and **Claude Code app** opens the app. <kbd>Alt</kbd> + <kbd>Tab</kbd> moves between them and the windows of the desktop, and the <kbd>Windows</kbd> key puts them away and shows the desktop.
 
 The single letters work on the desktop itself. These work everywhere, also inside Brave, Spotify and the terminal:
 
 | Key | Does | Key | Does |
 |---|---|---|---|
-| <kbd>Windows</kbd> + <kbd>S</kbd> | Search | <kbd>Windows</kbd> + <kbd>E</kbd> | Files |
-| <kbd>Windows</kbd> + <kbd>I</kbd> | Settings | <kbd>Windows</kbd> + <kbd>Enter</kbd> | New terminal |
-| <kbd>Windows</kbd> + <kbd>Tab</kbd> | See all desktops | <kbd>Windows</kbd> + <kbd>L</kbd> | Lock |
-| <kbd>Windows</kbd> + <kbd>D</kbd> | Show the desktop | <kbd>Windows</kbd> + <kbd>K</kbd> | Keyboard light |
-| <kbd>Alt</kbd> + <kbd>F4</kbd> | Close the window | <kbd>Windows</kbd> + <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move Brave or Spotify to a side, full size, or away |
+| <kbd>Windows</kbd> + <kbd>Space</kbd> | Search | <kbd>Windows</kbd> + <kbd>Q</kbd> | Close the window |
+| <kbd>Windows</kbd> + <kbd>T</kbd> or <kbd>Enter</kbd> | New terminal | <kbd>Windows</kbd> + <kbd>B</kbd> | Brave |
+| <kbd>Windows</kbd> + <kbd>E</kbd> | Files | <kbd>Windows</kbd> + <kbd>C</kbd> | Claude Code |
+| <kbd>Windows</kbd> + <kbd>I</kbd> | Settings | <kbd>Windows</kbd> + <kbd>W</kbd> | Wallpapers |
+| <kbd>Windows</kbd> + <kbd>F</kbd> | Full size | <kbd>Windows</kbd> + <kbd>1</kbd> to <kbd>5</kbd> | Go to a desktop |
+| <kbd>Windows</kbd> + <kbd>Tab</kbd> | See all desktops | <kbd>Windows</kbd> + <kbd>D</kbd> | Show the desktop |
+| <kbd>Windows</kbd> + <kbd>L</kbd> | Lock | <kbd>Windows</kbd> + <kbd>K</kbd> | Keyboard light |
+| <kbd>F11</kbd>, or <kbd>Windows</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Screenshot of a part | <kbd>Print</kbd> | Screenshot of everything |
+| <kbd>Windows</kbd> + <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Window to a side, full size, or back | <kbd>Alt</kbd> + <kbd>F4</kbd> | Close the window |
+| <kbd>Windows</kbd> + <kbd>V</kbd> | What you copied | <kbd>Alt</kbd> + <kbd>Tab</kbd> | Switch windows |
+| <kbd>Windows</kbd> + <kbd>.</kbd> | Emoji | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> | Task Manager |
+| <kbd>Windows</kbd> + <kbd>A</kbd> | Quick settings | <kbd>Windows</kbd> + <kbd>N</kbd> | Notifications and calendar |
+| <kbd>Windows</kbd> + <kbd>R</kbd> | Run something | <kbd>Windows</kbd> + <kbd>X</kbd> | Quick menu |
+| <kbd>Windows</kbd> + <kbd>P</kbd> | Second screen | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Delete</kbd> | Lock, Task Manager, shut down |
+| <kbd>Windows</kbd> + <kbd>M</kbd> | Put all programs away | <kbd>Windows</kbd> + <kbd>+</kbd> | Magnify, and <kbd>-</kbd> to go back |
+| <kbd>Windows</kbd> + <kbd>Ctrl</kbd> + <kbd>→</kbd> | Next desktop, <kbd>←</kbd> the one before | <kbd>Windows</kbd> + <kbd>Ctrl</kbd> + <kbd>D</kbd> | An empty desktop, <kbd>F4</kbd> closes it |
+
+What you copied is only kept in memory: it is gone when you switch off, and never written to the stick.
+
+Screenshots go to Pictures, Screenshots, and are ready to paste. **Claude Code** can also look at the screen and use the mouse and keyboard, after asking you: tell it "test Selmora" and it writes what it found to Documents.
 
 The laptop's own keys for sound, screen brightness and keyboard light work too, if Linux knows them on that laptop. The keyboard light starts on, and stays how you left it.
+
+Settings starts with this computer: Wi-Fi, Bluetooth, sound, screen and light. Wi-Fi also says when it is connected but there is no internet.
 
 The terminal can change the desktop too:
 
@@ -130,7 +147,8 @@ kit fetch             # about this system
 | Desktop, layouts, widgets, lock screen | ✅ Works |
 | Pasting a setup from [Selmora Screens](https://supritborkar16.github.io/selmora-screens/), in Settings, Layouts | ✅ Works. You try it first, then keep it or put yours back |
 | Terminal, files, system numbers, shut down | ✅ Works |
-| Claude Code | ✅ Works up to the sign-in page, not tested past it |
+| Claude Code, in the terminal | ✅ Works up to the sign-in page, not tested past it |
+| Claude Code app | ✅ Opens to its welcome page. Signing in is not tested yet. Its Cowork part is left out |
 | Brave and Spotify | ✅ They open. Signing in is not tested yet |
 | Files and settings kept after a restart or rebuild | ✅ Works |
 | PC backup: made in Windows, opened in Selmora | ✅ Works with sample files, not tried on a real PC |
@@ -145,9 +163,9 @@ kit fetch             # about this system
 ## Put it on a USB stick
 
 > [!WARNING]
-> **Everything on the stick is erased.** Copy what you want to keep off it first. Back up your PC too, before you start it from a stick for the first time.
+> **Everything on the stick is erased**, unless it already has Selmora and you choose `UPDATE`. Copy what you want to keep off it first. Back up your PC too, before you start it from a stick for the first time.
 
-1. Plug in a USB stick of 4 GB or more, and start Docker Desktop.
+1. Plug in a USB stick of 8 GB or more, and start Docker Desktop.
 2. Double-click `Put Selmora on a stick.bat` in the [`OS`](OS) folder. The first time it builds the system for real PCs, which takes several minutes.
 3. Choose the stick, look at what is on it, and type `ERASE`. Windows asks for permission, then it writes and checks every byte.
 4. When Windows offers to format a drive, choose **Cancel**.
@@ -157,7 +175,11 @@ kit fetch             # about this system
 - Writing it again erases the files and logins you saved in it.
 - Nothing on it is locked. Anyone who finds the stick can read your files and use the Claude, Brave and Spotify logins on it.
 
-After changing the code, run `.\OS\write-stick.ps1 -Rebuild` for a new version.
+### Update a stick
+
+After changing the code, shut Selmora down, plug the stick into Windows, and run `.\OS\write-stick.ps1 -Rebuild`. Choose the stick and type `UPDATE`. It replaces only the system. Your files, settings and logins stay.
+
+If it stops halfway, the stick does not start until you run the update again. Your files are still there.
 
 ## Back up your PC
 
@@ -183,6 +205,7 @@ To bring files back in Selmora, plug the drive in and open **Backup**. They go t
 | The desktop crashes or freezes | It opens again by itself, with your windows and running terminals |
 | It fails three times in a row | Safe mode: a plain look, with your own settings left alone |
 | Your own CSS hides everything | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>0</kbd> turns it off |
+| The power goes, or the stick is pulled out | Brave can lose its last 10 minutes of history, tabs and logins. The rest is safe |
 | It does not start properly | Tap <kbd>F4</kbd> while it starts, and choose safe mode |
 
 The PC's own disks are locked against writing from the moment Selmora starts.
@@ -233,13 +256,14 @@ flowchart TD
     A["USB disk<br/>new and old PCs"] --> B["Debian 13<br/>read-only system"]
     B --> C["labwc + Chromium<br/>one full screen"]
     C --> D["Selmora desktop"]
-    D --> H["Brave, Spotify<br/>windows above it"]
+    D --> H["Brave, Spotify, Claude app<br/>windows above it"]
     D <--> E["Helper<br/>terminal, files, power"]
     E --> F[("Your space<br/>files and settings")]
     E --> G[("Your logins<br/>no password")]
 ```
 
 - **The system is read-only.** Your files and settings have their own part of the disk.
+- **Brave runs from memory.** It saves many small things, and a slow stick makes the whole desktop wait for each one. Changes go to the stick every 10 minutes, when Brave closes, and at shut down.
 - **The Claude, Brave and Spotify logins need no password.** They stay on the stick, so keep it safe.
 - **The desktop is plain HTML, CSS and JavaScript,** with no framework and no build step.
 

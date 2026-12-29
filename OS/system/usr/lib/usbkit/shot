@@ -1,0 +1,14 @@
+#!/bin/sh
+# A picture of the screen, into Pictures/Screenshots and ready to paste. Drag over a part, or click for the whole screen. Esc stops.
+# "shot full" takes the whole screen at once.
+export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+D=$HOME/Pictures/Screenshots; mkdir -p "$D" || exit 1
+if [ "$1" != full ]; then
+  pgrep -u "$(id -u)" -x slurp >/dev/null && exit 0      # the key was pressed twice
+  G=$(slurp -o -d -b 00000066 -c ffffffff -w 2) || exit 0
+  sleep .15                                              # the marking has to be gone first
+fi
+F="$D/$(date '+%Y-%m-%d %H.%M.%S').png"
+grim ${G:+-g "$G"} "$F" || { rm -f "$F"; exit 1; }
+wl-copy --type image/png < "$F"
+/usr/lib/usbkit/key shot

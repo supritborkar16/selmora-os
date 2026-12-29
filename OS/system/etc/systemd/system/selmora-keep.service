@@ -1,0 +1,17 @@
+[Unit]
+Description=Brave's folder in memory
+# After the desktop also means: stopped before it, so there is time to save.
+After=kiosk.service
+RequiresMountsFor=/home/kit /run/keep
+
+[Service]
+User=kit
+ExecStart=/usr/lib/usbkit/keep
+Restart=on-failure
+RestartSec=5
+Nice=5
+TimeoutStopSec=180
+OOMScoreAdjust=-500
+
+[Install]
+WantedBy=graphical.target

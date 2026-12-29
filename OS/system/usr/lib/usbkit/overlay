@@ -1,0 +1,640 @@
+#!/usr/bin/python3
+"""What opens above every program: Alt+Tab, the clipboard, emoji, quick settings, notifications and small menus.
+
+The desktop page always lies behind the programs, so it cannot show these. The helper starts this, see panel.py.
+It hears one JSON line at a time on stdin and answers on stdout. What you copied is only kept in memory here.
+"""
+import ctypes, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, unicodedata, urllib.request
+import gi
+gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1')
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Layer, Pango
+
+KEY = os.environ.pop('USBKIT_KEY', '')
+SITE = 'http://127.0.0.1:7070'
+DESK = 'chrome-127.0.0.1'                              # the desktop itself is a window too
+NAMES = {'brave-browser': 'Brave', 'spotify': 'Spotify', 'claude-desktop': 'Claude Code app'}
+page = {'wins': [], 'on': None, 'locked': False, 'ico': {}, 'look': {}}
+
+
+def say(**d): print(json.dumps(d), flush=True)
+
+
+def later(ms, f, *a): GLib.timeout_add(ms, lambda: (f(*a), False)[1])
+
+
+def ask(path, body=None, then=None, bad=None):
+    """Asks the helper, without holding up the screen."""
+    def go():
+        try:
+            r = urllib.request.Request(f'{SITE}/api/{path}', None if body is None else json.dumps(body).encode(), {'Cookie': 'kit=' + KEY, 'Origin': SITE})
+            with urllib.request.urlopen(r, timeout=20) as x: j = json.loads(x.read())
+            if then: GLib.idle_add(lambda: (then(j), False)[1])
+        except (OSError, ValueError) as e:
+            if bad: GLib.idle_add(lambda: (bad(e), False)[1])
+    threading.Thread(target=go, daemon=True).start()
+
+
+# ---------- The programs' windows, asked straight from labwc in the Wayland language. No library for this part is in Debian.
+class Windows:
+    def __init__(self):
+        self.all, self.next, self.seat, self.man, self.buf, self.order, self.last = {}, 3, None, None, b'', [], None
+        self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); self.s.connect(os.path.join(os.environ['XDG_RUNTIME_DIR'], os.environ['WAYLAND_DISPLAY']))
+        self.send(1, 1, struct.pack('I', 2))
+        GLib.io_add_watch(self.s.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.read)
+
+    def send(self, who, op, body=b''): self.s.sendall(struct.pack('II', who, (8 + len(body)) << 16 | op) + body)
+
+    @staticmethod
+    def text(b): n = struct.unpack_from('I', b)[0]; return b[4:3 + n].decode(errors='replace')
+
+    def read(self, *_):
+        b = self.s.recv(65536)
+        if not b: os._exit(1)
+        self.buf += b
+        while len(self.buf) >= 8:
+            who, x = struct.unpack_from('II', self.buf); n = x >> 16
+            if len(self.buf) < n: break
+            body, self.buf = self.buf[8:n], self.buf[n:]; self.hear(who, x & 0xffff, body)
+        return True
+
+    def bind(self, name, face, ver):
+        i = self.next; self.next += 1; f = face.encode() + b'\0'
+        self.send(2, 0, struct.pack('II', name, len(f)) + f + b'\0' * (-len(f) % 4) + struct.pack('II', ver, i)); return i
+
+    def hear(self, who, op, b):
+        if who == 1 and op == 0: print('Wayland:', b, file=sys.stderr); os._exit(1)
+        elif who == 2 and op == 0:
+            name = struct.unpack_from('I', b)[0]; face = self.text(b[4:])
+            if face == 'wl_seat' and not self.seat: self.seat = self.bind(name, face, 1)
+            if face == 'zwlr_foreign_toplevel_manager_v1': self.man = self.bind(name, face, 2)
+        elif who == self.man and op == 0: self.all[struct.unpack('I', b)[0]] = {'n': '', 'app': '', 'st': set()}
+        elif who in self.all:
+            w = self.all[who]
+            if op == 0: w['n'] = self.text(b)
+            elif op == 1: w['app'] = self.text(b)
+            elif op == 4:
+                n = struct.unpack_from('I', b)[0] // 4; w['st'] = set(struct.unpack_from(f'{n}I', b, 4))
+                if 2 in w['st']: self.last = who; self.front(who)
+            elif op == 6: del self.all[who]; self.send(who, 7); self.order = [x for x in self.order if x != who]
+
+    def front(self, who):
+        """Remembers what was used last. The desktop counts as the window that is open on it."""
+        k = page['on'] if self.is_desk(who) else who
+        if k is not None: self.order = [k] + [x for x in self.order if x != k]
+
+    def is_desk(self, who): return self.all[who]['app'].startswith(DESK)
+    def programs(self): return [k for k, w in self.all.items() if not self.is_desk(k) and w['app'] and 'wl_mirror' not in w['app']]
+
+    def active(self):
+        """The window in use. While a panel has the keyboard labwc calls none of them active, so then it is the one before."""
+        k = next((k for k, w in self.all.items() if 2 in w['st']), self.last)
+        return k if k in self.all and 1 not in self.all[k]['st'] else next((k for k in self.all if self.is_desk(k)), None)
+
+    def activate(self, k): self.send(k, 4, struct.pack('I', self.seat))
+    def minimize(self, k, v=True): self.send(k, 2 if v else 3)
+
+
+# ---------- Looks: the desktop sends its own colours, roundness and font.
+css = Gtk.CssProvider()
+
+
+def paint():
+    l = {'s1': '#1d1a20', 's2': '#28242c', 's3': '#39333e', 'tx': '#f0eaf2', 'dm': '#b0a6b4', 'p': '#e8a0c0', 'op': '#33101f', 'T': 0, 'B': 0, 'L': 0, 'R': 0, 'r': 22, 'font': 'sans-serif'} | page['look']
+    r = min(26, l['r']); q = round(r * .6); fam = re.sub(r'[^\w ,"-]', '', l['font'])
+    css.load_from_data(f'''
+* {{ font-family: {fam}; font-size: 15px; color: {l['tx']}; -gtk-icon-shadow: none; text-shadow: none; }}
+window {{ background: transparent; }}
+.dim {{ background: rgba(0,0,0,.38); }}
+.panel {{ background: {l['s1']}; border-radius: {r}px; padding: 16px; margin: {l['T'] + 14}px {l['R'] + 14}px {l['B'] + 14}px {l['L'] + 14}px; border: 1px solid {l['s3']}; box-shadow: 0 10px 30px rgba(0,0,0,.5); }}
+.h {{ font-size: 18px; font-weight: bold; }}
+.dm {{ color: {l['dm']}; font-size: 13px; }}
+scrolledwindow, viewport, list, flowbox, .clear {{ background: transparent; border: none; }}
+button, row, flowboxchild {{ background: {l['s2']}; border: none; box-shadow: none; outline: none; border-radius: {q}px; padding: 9px 13px; min-height: 0; min-width: 0; }}
+button:hover, row:hover, flowboxchild:hover, button:focus {{ background: {l['s3']}; }}
+button.q {{ background: transparent; padding: 6px; }}
+button.q:hover, button.q:focus {{ background: {l['s3']}; }}
+row {{ margin-bottom: 5px; }}
+row:selected, row:selected:hover {{ background: {l['s3']}; box-shadow: inset 0 0 0 2px {l['p']}; }}
+button.on, button.on:hover {{ background: {l['p']}; }}
+button.on:focus {{ box-shadow: inset 0 0 0 2px {l['tx']}; }}
+button.on label {{ color: {l['op']}; }}
+flowboxchild {{ background: transparent; padding: 14px 10px 12px; }}
+flowboxchild:selected, flowboxchild:selected:hover {{ background: {l['s3']}; box-shadow: inset 0 0 0 3px {l['p']}; }}
+.emoji flowboxchild {{ padding: 4px; }}
+.emoji flowboxchild label {{ font-size: 25px; }}
+entry {{ background: {l['s2']}; border: none; box-shadow: none; border-radius: {q}px; padding: 10px 13px; caret-color: {l['p']}; }}
+entry:focus {{ box-shadow: inset 0 0 0 2px {l['p']}; }}
+scale {{ padding: 10px 6px; }}
+scale trough {{ background: {l['s3']}; border: none; min-height: 8px; border-radius: 9px; }}
+scale highlight {{ background: {l['p']}; border: none; border-radius: 9px; }}
+scale slider {{ background: {l['p']}; border: none; box-shadow: none; min-width: 20px; min-height: 20px; margin: -7px; border-radius: 20px; }}
+scrollbar {{ background: transparent; border: none; }}
+scrollbar slider {{ background: {l['s3']}; border: none; min-width: 5px; border-radius: 9px; }}
+.day {{ min-width: 34px; min-height: 34px; border-radius: {max(4, q)}px; }}
+.today {{ background: {l['p']}; color: {l['op']}; font-weight: bold; }}
+.note {{ background: {l['s2']}; border-radius: {q}px; padding: 11px 14px; }}
+'''.encode())
+
+
+def icon(n, size=22, colour='tx', back=None):
+    """One of the desktop's own line icons, if wanted on a coloured tile."""
+    p = page['ico'].get(n) or 'M4 4h16v16H4z'; c = colour if colour[0] == '#' else page['look'].get(colour, '#f0eaf2'); m = 1 if not back else .5
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 24 24">' + (f'<rect width="24" height="24" rx="6.5" fill="{back}"/>' if back else '') + \
+          f'<g transform="translate({12 - 12 * m} {12 - 12 * m}) scale({m})"><path d="{p}" fill="none" stroke="{c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></g></svg>'
+    try:
+        l = GdkPixbuf.PixbufLoader.new_with_type('svg'); l.set_size(size, size); l.write(svg.encode()); l.close(); return Gtk.Image.new_from_pixbuf(l.get_pixbuf())
+    except GLib.Error: return Gtk.Image()
+
+
+def program_icon(app, size):
+    for f in (f'/usr/share/icons/hicolor/256x256/apps/{app}.png', f'/usr/share/icons/hicolor/256x256/apps/{app}-client.png', f'/usr/share/icons/hicolor/512x512/apps/{app}-client.png', f'/usr/share/icons/hicolor/128x128/apps/{app}.png'):
+        if os.path.exists(f):
+            try: return Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_size(f, size, size))
+            except GLib.Error: pass
+    return icon('win', size, '#ffffff', '#6d7380')
+
+
+def label(t, cls='', lines=1, wide=0, left=True):
+    l = Gtk.Label(label=t); l.set_ellipsize(Pango.EllipsizeMode.END)
+    if left: l.set_xalign(0)
+    else: l.set_justify(Gtk.Justification.CENTER)
+    if lines > 1: l.set_line_wrap(True); l.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR); l.set_lines(lines)
+    if wide: l.set_max_width_chars(wide)
+    if cls: l.get_style_context().add_class(cls)
+    return l
+
+
+def box(*kids, side=False, gap=8, cls=''):
+    b = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if side else Gtk.Orientation.VERTICAL, spacing=gap)
+    for k in kids: b.pack_start(k, False, False, 0)
+    if cls: b.get_style_context().add_class(cls)
+    return b
+
+
+def button(kid, f, cls='', name=''):
+    b = Gtk.Button()
+    if isinstance(kid, str): kid = label(kid)
+    b.add(kid); b.connect('clicked', lambda *_: f())
+    if cls: b.get_style_context().add_class(cls)
+    if name: b.set_tooltip_text(name); b.get_accessible().set_name(name)
+    return b
+
+
+def scroll(kid, h, w=-1):
+    s = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER); s.add(kid); s.set_propagate_natural_height(True); s.set_max_content_height(h); s.set_size_request(w, -1); return s
+
+
+# ---------- The one window everything is drawn in. It covers the screen, so a click beside the panel closes it.
+class Stage(Gtk.Window):
+    def __init__(self):
+        super().__init__(); Layer.init_for_window(self); Layer.set_namespace(self, 'selmora'); Layer.set_layer(self, Layer.Layer.OVERLAY); Layer.set_exclusive_zone(self, -1)
+        for e in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT): Layer.set_anchor(self, e, True)
+        self.set_visual(self.get_screen().get_rgba_visual() or self.get_screen().get_system_visual()); self.set_app_paintable(True)
+        self.kind, self.back, self.keys, self.panel = None, None, None, None
+        self.connect('key-press-event', self.press); self.connect('button-press-event', self.click)
+        self.connect('key-release-event', lambda _, e: tabs.release(e) if self.kind == 'tab' else None)
+        self.connect('focus-in-event', lambda *_: later(15, tabs.check) if self.kind == 'tab' else None)
+
+    def open(self, kind, kid, where='center', dim=False, keys=None):
+        self.clear(); self.kind, self.keys = kind, keys; self.back = windows.active()
+        paint(); self.panel = Gtk.EventBox(); self.panel.add(kid); kid.get_style_context().add_class('panel')
+        self.panel.connect('button-press-event', lambda *_: True)
+        h, v = {'center': (3, 3), 'br': (2, 2), 'bl': (1, 2), 'tr': (2, 1)}[where]
+        self.panel.set_halign(Gtk.Align(h)); self.panel.set_valign(Gtk.Align(v)); p = self.panel; self.panel = Gtk.EventBox(); self.panel.add(p)   # the whole screen, dark behind some panels
+        if dim: self.panel.get_style_context().add_class('dim')
+        self.add(self.panel)
+        Layer.set_keyboard_mode(self, Layer.KeyboardMode.EXCLUSIVE); self.show_all()
+
+    def clear(self):
+        if self.panel: self.remove(self.panel); self.panel.destroy(); self.panel = None
+
+    def close(self, then=None, back=True):
+        """back: the window that was in use gets the keyboard again. then: what to do once it has it."""
+        if not self.kind: return
+        self.kind = self.keys = None; self.clear(); self.hide()
+        if back and self.back in windows.all: windows.activate(self.back)
+        if then: later(120, then)
+
+    def click(self, _, e): self.close(); return True
+
+    def press(self, _, e):
+        n = Gdk.keyval_name(e.keyval)
+        if n == 'Escape': self.close(); return True
+        return bool(self.keys and self.keys(n, e))
+
+
+# ---------- Alt+Tab
+class Tabs:
+    def list(self):
+        on = {('win', w['k']): w for w in page['wins']}; L = []
+        for k in windows.order:
+            if k in windows.all and k in windows.programs(): L.append(k)
+            elif isinstance(k, str) and ('win', k) in on: L.append(k)
+        return L + [k for k in windows.programs() if k not in L] + [w['k'] for w in page['wins'] if w['k'] not in L]
+
+    def open(self, back=False):
+        L = self.list()
+        if not L: return
+        a = windows.active(); now = page['on'] if a is not None and windows.is_desk(a) else a
+        if stage.kind == 'tab': return self.step(-1 if back else 1)
+        f = self.f = Gtk.FlowBox(homogeneous=True, column_spacing=6, row_spacing=6, activate_on_single_click=True, selection_mode=Gtk.SelectionMode.BROWSE)
+        wide = Gdk.Display.get_default().get_monitor(0).get_geometry().width; n = min(len(L), max(2, (wide - 160) // 190), 6); f.set_min_children_per_line(n); f.set_max_children_per_line(n)
+        self.L = L
+        for k in L:
+            w = next((w for w in page['wins'] if w['k'] == k), None)
+            if w: i, name, sub = icon(w['i'], 72, '#ffffff', w['c']), w['n'], f"Desktop {w['desk'] + 1}"
+            else: x = windows.all[k]; i = program_icon(x['app'], 72); name = NAMES.get(x['app'], x['app']); sub = x['n']
+            c = box(i, label(name, wide=16, left=False), label(sub, 'dm', wide=20, left=False), gap=5); c.set_size_request(158, -1); f.add(c)
+        f.connect('child-activated', lambda _, c: self.pick(c.get_index()))
+        for i, c in enumerate(f.get_children()): c.set_focus_on_click(False)
+        # Nothing in front (an empty desktop): the first press goes to the window used last.
+        self.i = (len(L) - 1 if back else 1) if L[0] == now and len(L) > 1 else 0
+        stage.open('tab', scroll(f, Gdk.Display.get_default().get_monitor(0).get_geometry().height - 160), dim=True, keys=self.press); self.show()
+        later(1500, lambda: stage.kind == 'tab' and not stage.is_active() and stage.close())
+
+    def show(self): c = self.f.get_child_at_index(self.i); self.f.select_child(c); c.grab_focus()
+    def step(self, d): self.i = (self.i + d) % len(self.L); self.show()
+
+    def press(self, n, e):
+        d = {'Tab': 1, 'ISO_Left_Tab': -1, 'Right': 1, 'Left': -1, 'Down': self.f.get_max_children_per_line(), 'Up': -self.f.get_max_children_per_line()}.get(n)
+        if d: self.step(-1 if n == 'Tab' and e.state & Gdk.ModifierType.SHIFT_MASK else d); return True
+        if n in ('Return', 'KP_Enter', 'space'): self.pick(self.i); return True
+
+    def release(self, e):
+        if Gdk.keyval_name(e.keyval) in ('Alt_L', 'Alt_R', 'Meta_L', 'Meta_R'): self.pick(self.i)
+
+    def check(self):
+        """A quick tap lets go of Alt before this window is there. Then nobody tells us, so look."""
+        if stage.kind == 'tab' and not Gdk.Keymap.get_default().get_modifier_state() & Gdk.ModifierType.MOD1_MASK: self.pick(self.i)
+
+    def pick(self, i):
+        if stage.kind != 'tab': return
+        k = self.L[i]; stage.close(back=False); go_to(k)
+
+
+def go_to(k):
+    if isinstance(k, str): say(hide=1, page='win:' + k)
+    elif k in windows.all: windows.minimize(k, False); windows.activate(k)
+
+
+# ---------- The clipboard: the last 30 things you copied, in memory only
+class Clips:
+    TOP, BIG = 30, 12_000_000
+
+    def __init__(self):
+        self.L, self.own = [], None
+        p = self.p = subprocess.Popen(['wl-paste', '--watch', 'echo'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, preexec_fn=lambda: ctypes.CDLL(None).prctl(1, 15)); self.busy = self.again = False
+        GLib.io_add_watch(p.stdout.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.changed)
+
+    def changed(self, fd, how):
+        if not os.read(fd, 4096): return False
+        if self.busy: self.again = True
+        else: self.busy = True; threading.Thread(target=self.get, daemon=True).start()
+        return True
+
+    def get(self):
+        run = lambda *a: subprocess.run(['wl-paste', *a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8).stdout
+        x = None
+        try:
+            T = run('--list-types').decode(errors='replace').split('\n')
+            secret = any('password' in t.lower() for t in T)          # a password manager says: do not keep this
+            pic = next((t for t in ('image/png', 'image/jpeg') if t in T), None)
+            if not secret and pic: b = run('--type', pic); x = (pic, b) if 0 < len(b) < self.BIG else None
+            elif not secret and any(t.startswith('text/plain') or t in ('UTF8_STRING', 'STRING', 'TEXT') for t in T):
+                b = run('--no-newline', '--type', 'text'); x = ('text', b) if b.strip() and len(b) < 1_000_000 else None
+        except (OSError, subprocess.SubprocessError): pass
+        GLib.idle_add(self.add, x)
+
+    def add(self, x):
+        self.busy = False
+        if self.again: self.again = False; self.busy = True; threading.Thread(target=self.get, daemon=True).start()
+        if x and x[1] != self.own:
+            old = next((c for c in self.L if c['b'] == x[1]), None); self.L = [c for c in self.L if c is not old]
+            self.L.insert(0, old or {'t': x[0], 'b': x[1], 'pin': False})
+            while len(self.L) > self.TOP or sum(len(c['b']) for c in self.L) > 60_000_000:
+                i = next((i for i in range(len(self.L) - 1, 0, -1) if not self.L[i]['pin']), None)
+                if i is None: break
+                del self.L[i]
+            if stage.kind == 'clip': self.fill()
+        return False
+
+    def open(self):
+        if stage.kind == 'clip': return stage.close()
+        self.list = Gtk.ListBox(activate_on_single_click=True, selection_mode=Gtk.SelectionMode.BROWSE); self.list.connect('row-activated', lambda _, r: self.pick(r.get_index()))
+        top = box(label('Clipboard', 'h'), side=True); top.pack_end(button('Clear all', self.wipe, 'q'), False, False, 0)
+        self.s = scroll(self.list, 520, 420); stage.open('clip', box(top, self.s, gap=12), keys=self.press); self.fill()
+
+    def fill(self):
+        for r in self.list.get_children(): r.destroy()
+        for c in self.L:
+            if c['t'] == 'text': k = label(re.sub(r'\n\s*\n+', '\n', c['b'][:1500].decode(errors='replace').strip()), lines=3, wide=36)
+            else:
+                try:
+                    l = GdkPixbuf.PixbufLoader(); l.connect('size-prepared', lambda l, w, h: l.set_size(*(max(1, round(v * min(1, 290 / w, 110 / h))) for v in (w, h)))); l.write(c['b']); l.close(); k = Gtk.Image.new_from_pixbuf(l.get_pixbuf())
+                except GLib.Error: k = label('A picture')
+                k.set_halign(Gtk.Align.START)
+            side = box(button(icon('flag', 16, 'p' if c['pin'] else 'dm'), lambda c=c: self.pin(c), 'q', 'Let go' if c['pin'] else 'Keep'), button(icon('x', 16, 'dm'), lambda c=c: self.drop(c), 'q', 'Remove'), side=True, gap=0); side.set_valign(Gtk.Align.START)
+            b = Gtk.Box(spacing=6); b.pack_start(k, True, True, 0); b.pack_end(side, False, False, 0); self.list.add(b)
+        if not self.L:
+            r = Gtk.ListBoxRow(selectable=False, activatable=False); r.get_style_context().add_class('clear'); r.add(label('Nothing copied yet. Text and pictures you copy show up here until you switch the PC off.', 'dm', lines=3, wide=44)); self.list.add(r)
+        self.list.show_all()
+        if self.L: r = self.list.get_row_at_index(0); self.list.select_row(r); r.grab_focus()
+
+    def press(self, n, e):
+        r = self.list.get_selected_row()
+        if n in ('Delete', 'BackSpace') and r: self.drop(self.L[r.get_index()]); return True
+        if n in ('Return', 'KP_Enter', 'space') and r and not isinstance(stage.get_focus(), Gtk.Button): self.pick(r.get_index()); return True
+
+    def pin(self, c): c['pin'] = not c['pin']; self.fill()
+
+    def drop(self, c):
+        """Also out of the system's own clipboard, so what you remove is really gone."""
+        if self.L and self.L[0] is c: subprocess.run(['wl-copy', '--clear'])
+        self.L = [x for x in self.L if x is not c]; self.fill()
+
+    def wipe(self):
+        if self.L and not self.L[0]['pin']: subprocess.run(['wl-copy', '--clear'])
+        self.L = [c for c in self.L if c['pin']]; self.fill()
+
+    def pick(self, i): c = self.L[i]; stage.close(lambda: self.paste(c['b'], c['t']))
+
+    def put(self, b, t):
+        p = subprocess.Popen(['wl-copy', '--type', 'text/plain;charset=utf-8' if t == 'text' else t], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL); p.stdin.write(b); p.stdin.close(); p.wait()
+
+    def paste(self, b, t, then=None):
+        self.put(b, t); a = windows.active()
+        term = a is not None and windows.is_desk(a) and next((w for w in page['wins'] if w['k'] == page['on'] and w['term']), None)
+        # In a terminal Ctrl+V means something else, so the desktop puts text in. Only pictures for Claude Code go in with the keys.
+        if term and t == 'text': say(page='paste:' + b.decode(errors='replace'))
+        else: later(80, lambda: subprocess.Popen(['wtype', '-M', 'ctrl', '-k', 'v']))
+        if then: later(700, then)
+
+    def type(self, s):
+        """Puts in an emoji. The clipboard gets back what it had."""
+        old = self.L[0] if self.L else None; self.own = s.encode()
+        def back():
+            if old: self.put(old['b'], old['t'])
+            later(500, lambda: setattr(self, 'own', None))
+        self.paste(self.own, 'text', back)
+
+
+# ---------- Emoji. Unicode knows all their names, so no list has to be kept here.
+MORE = {'❤️': 'red heart love', '☺️': 'smile', '☀️': 'sun', '☁️': 'cloud', '✌️': 'peace', '✈️': 'plane travel', '☎️': 'phone', '✏️': 'pencil', '✔️': 'check yes', '⚠️': 'warning', '♥️': 'heart suit', '🕊️': 'dove peace', '🖥️': 'computer', '🏖️': 'beach', '🌶️': 'pepper hot', '👁️': 'eye', '🛠️': 'tools'}
+ALSO = {'😂': 'laugh lol', '🤣': 'laugh lol', '😭': 'cry', '😢': 'cry sad', '👍': 'yes ok like', '👎': 'no dislike', '🙏': 'thanks please pray', '🔥': 'lit', '🎉': 'party congratulations', '😍': 'love', '😘': 'love', '🥰': 'love', '😊': 'happy', '😀': 'happy', '🤔': 'think', '💯': 'perfect', '😎': 'cool', '🙄': 'eye roll', '😡': 'angry', '😱': 'shock', '💀': 'dead', '🚀': 'launch', '👏': 'clap', '💪': 'strong', '✅': 'yes done', '❌': 'no wrong', '😴': 'tired', '🥳': 'party birthday', '🎂': 'cake', '🤝': 'deal', '👋': 'hello bye', '🤷': 'dunno'}
+def emojis():
+    R = ((0x1F600, 0x1F64F), (0x1F910, 0x1F93F), (0x1F970, 0x1F97A), (0x1F440, 0x1F4AF), (0x1F980, 0x1F9FF), (0x1F400, 0x1F43F), (0x1F330, 0x1F393), (0x1F940, 0x1F96F), (0x1F3A0, 0x1F3CA), (0x1F680, 0x1F6FC), (0x1F4B0, 0x1F53D), (0x1F300, 0x1F320), (0x1F3E0, 0x1F3F0), (0x1FA70, 0x1FAF8), (0x2600, 0x27BF), (0x2B50, 0x2B55), (0x231A, 0x23F3))
+    L = [(c, unicodedata.name(c, '').lower() + ' ' + ALSO.get(c, '')) for a, b in R for c in map(chr, range(a, b + 1)) if unicodedata.name(c, '') and unicodedata.east_asian_width(c) == 'W']
+    return L[:80] + list(MORE.items()) + L[80:]
+
+
+class Emoji:
+    used = []
+
+    def open(self):
+        if stage.kind == 'emoji': return stage.close()
+        self.all = getattr(self, 'all', None) or emojis()
+        self.q = Gtk.Entry(placeholder_text='Search emoji'); self.f = Gtk.FlowBox(homogeneous=True, min_children_per_line=9, max_children_per_line=9, activate_on_single_click=True); self.f.get_style_context().add_class('emoji')
+        self.f.connect('child-activated', lambda _, c: self.pick(c.e)); self.q.connect('changed', lambda *_: self.fill()); self.q.connect('activate', lambda *_: self.pick(self.f.get_child_at_index(0).e) if self.f.get_child_at_index(0) else None)
+        s = scroll(self.f, 330, 430); s.set_min_content_height(330)
+        stage.open('emoji', box(label('Emoji', 'h'), self.q, s, gap=12), keys=self.press); self.fill(); self.q.grab_focus()
+
+    def fill(self):
+        for c in self.f.get_children(): c.destroy()
+        q = self.q.get_text().lower().split()
+        L = [x for x in self.all if all(w in x[1] for w in q)] if q else [(e, '') for e in self.used] + [x for x in self.all if x[0] not in self.used]
+        L.sort(key=lambda x: not any(w == q[0] for w in x[1].split()) if q else 0)
+        self.nr = nr = getattr(self, 'nr', 0) + 1; it = iter(L)
+        def some():     # a few at a time, so the panel is there at once
+            if self.nr != nr or stage.kind != 'emoji': return False
+            for _ in range(120):
+                x = next(it, None)
+                if not x: return False
+                c = Gtk.FlowBoxChild(); c.e = x[0]; c.add(Gtk.Label(label=x[0])); c.set_tooltip_text(x[1].strip() or None); c.show_all(); self.f.add(c)
+            return True
+        if some(): GLib.idle_add(some)
+
+    def press(self, n, e):
+        if n == 'Down' and self.q.has_focus() and self.f.get_child_at_index(0): c = self.f.get_child_at_index(0); self.f.select_child(c); c.grab_focus(); return True
+
+    def pick(self, e): self.used = ([e] + [x for x in self.used if x != e])[:18]; stage.close(lambda: clips.type(e))
+
+
+# ---------- Small menus: Windows+X, Ctrl+Alt+Delete, Windows+P, and the box to run something
+def menu(kind, title, items, where='center', dim=False, text=''):
+    if stage.kind == kind: return stage.close()
+    l = Gtk.ListBox(activate_on_single_click=True); l.set_size_request(290, -1)
+    for i, n, _ in items: l.add(box(icon(i, 20), label(n), side=True, gap=13))
+    l.connect('row-activated', lambda _, r: items[r.get_index()][2]())
+    b = box(label(title, 'h'), gap=12)
+    if text: b.pack_start(label(text, 'dm', lines=3, wide=38), False, False, 0)
+    b.pack_start(l, False, False, 0); stage.open(kind, b, where, dim)
+    if items: l.select_row(l.get_row_at_index(0)); l.get_row_at_index(0).grab_focus()
+
+
+def on_page(w): return lambda: (stage.close(back=False), say(hide=1, page=w))
+
+
+def quick_menu(): menu('menu', 'Quick menu', [('folder', 'Files', on_page('files')), ('gear', 'Settings', on_page('settings')), ('cpu', 'Task Manager', on_page('taskman')), ('term', 'Terminal', on_page('term')), ('play', 'Run', lambda: (stage.close(), later(60, run_box))), ('lock', 'Lock', on_page('lock')), ('power', 'Shut down or restart', on_page('start:power'))], 'bl')
+def cad(): menu('cad', 'Selmora', [('lock', 'Lock', on_page('lock')), ('cpu', 'Task Manager', on_page('taskman')), ('power', 'Shut down or restart', on_page('start:power')), ('x', 'Cancel', stage.close)], dim=True)
+
+
+def run_box():
+    if stage.kind == 'run': return stage.close()
+    q = Gtk.Entry(placeholder_text='An app, a folder, a web address or a command'); q.set_size_request(430, -1)
+    def go():
+        t = q.get_text().strip(); web = re.fullmatch(r'(https?://)?(localhost|[\w-]+(\.[\w-]+)+)(:\d+)?(/\S*)?', t)
+        if not t: return
+        if web and not shutil.which(t): stage.close(); subprocess.Popen(['/usr/lib/usbkit/open', t if web[1] else 'https://' + t])
+        else: stage.close(back=False); say(hide=1, page='run:' + t)
+    q.connect('activate', lambda *_: go()); stage.open('run', box(label('Run', 'h'), q, gap=12), 'bl'); q.grab_focus()
+
+
+# ---------- A second screen or a projector
+def screens():
+    try: return json.loads(subprocess.run(['wlr-randr', '--json'], stdout=subprocess.PIPE, timeout=5).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError): return []
+
+
+def project():
+    S = screens(); own = next((s for s in S if s['name'].startswith(('eDP', 'LVDS', 'DSI'))), S[0] if S else None); L = [s for s in S if s is not own]
+    if not L: return menu('project', 'Second screen', [('x', 'Close', stage.close)], 'br', text='No second screen found. Connect one and press Windows + P again.')
+    a, b = own['name'], L[0]['name']
+    def use(how):
+        stage.close(); subprocess.run(['pkill', '-x', 'wl-mirror'])
+        first = ['--output', b if how == 'other' else a, '--on']; second = [] if how == 'mirror' or how == 'more' else ['--output', a if how == 'other' else b, '--off']
+        if how in ('mirror', 'more'):
+            m = next((m for m in own['modes'] if m.get('current')), None) or {'width': 1920}
+            first += ['--pos', '0,0', '--output', b, '--on', '--pos', f"{round(m['width'] / (own.get('scale') or 1))},0"]
+        subprocess.run(['wlr-randr', *first]); second and subprocess.run(['wlr-randr', *second])
+        if how == 'mirror': later(700, lambda: subprocess.Popen(['wl-mirror', '--fullscreen-output', b, '--fullscreen', a], stderr=subprocess.DEVNULL))
+    menu('project', 'Second screen', [('win', 'This PC only', lambda: use('own')), ('eye', 'Show the same on both', lambda: use('mirror')), ('full', 'Make the desktop bigger', lambda: use('more')), ('win', 'Second screen only', lambda: use('other'))], 'br', text=L[0].get('description') or b)
+
+
+def screen_gone(d, _m):
+    """The cable was pulled out while only the second screen was on: this PC's own screen comes back."""
+    def see():
+        S = screens()
+        if any(s['enabled'] for s in S): return
+        for s in S: subprocess.run(['wlr-randr', '--output', s['name'], '--on'])
+    later(800, see)
+
+
+# ---------- Quick settings
+def quick():
+    if stage.kind == 'quick': return stage.close()
+    g = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True); st, b, L = {}, {}, {}; hold = {}
+    def tile(i, k, n, f):
+        L[k] = label('', 'dm', wide=13); b[k] = button(box(icon(i, 22), box(label(n), L[k], gap=0), side=True, gap=12), f); j = len(b) - 1; g.attach(b[k], j % 2, j // 2, 1, 1)
+        b[k].i = i
+    def show(k, on, t):
+        if stage.kind != 'quick': return
+        st[k] = on; c = b[k].get_style_context(); (c.add_class if on else c.remove_class)('on'); L[k].set_text(t); r = b[k].get_child(); r.get_children()[0].set_from_pixbuf(icon(b[k].i, 22, 'op' if on else 'tx').get_pixbuf())
+    wifi = lambda s: show('wifi', s['on'], 'None in this PC' if not s['has'] else next((n['n'] for n in s['nets'] if n['on']), 'On') if s['on'] else 'Off')
+    bt = lambda s: show('bt', s['on'], 'None in this PC' if not s['has'] else next((d['n'] for d in s['list'] if d['on']), 'On') if s['on'] else 'Off')
+    snd = lambda s: (show('snd', s['ok'] and not s['mute'], 'No speaker' if not s['ok'] else 'Off' if s['mute'] else 'On'), 'vol' in hold or bar['vol'].set_value(s['vol'])) if stage.kind == 'quick' else None
+    lamp = lambda on: show('kbd', bool(on), 'None in this PC' if on is None else 'On' if on else 'Off')
+    fail = lambda k: lambda e: show(k, st.get(k, False), 'Did not work')
+    tile('wifi', 'wifi', 'Wi-Fi', lambda: ask('wifi', {'on': not st.get('wifi')}, wifi, fail('wifi'))); tile('bt', 'bt', 'Bluetooth', lambda: ask('bt', {'on': not st.get('bt')}, bt, fail('bt')))
+    tile('vol', 'snd', 'Sound', lambda: ask('sound', {'mute': bool(st.get('snd'))}, snd, fail('snd'))); tile('keys', 'kbd', 'Keyboard light', lambda: ask('light', {}, lambda s: lamp(s['on']), fail('kbd')))
+    bar = {}; rows = {}
+    def slide(i, k, path, name):
+        s = bar[k] = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0 if k == 'vol' else 2, 100, 2); s.set_draw_value(False); s.set_hexpand(True); s.get_accessible().set_name(name)
+        def sent(*_): ask(path, {k: round(s.get_value())}); del hold[k]; return False
+        def moved(*_):     # only the newest value is sent
+            if k not in hold: hold[k] = GLib.timeout_add(70, sent)
+        s.connect('change-value', lambda *_: later(1, moved)); rows[k] = box(icon(i, 20), side=True, gap=8); rows[k].pack_start(s, True, True, 0); return rows[k]
+    foot = box(button('Settings', on_page('settings')), button('Lock', on_page('lock')), side=True); foot.pack_end(button(icon('power', 20), on_page('start:power'), name='Shut down or restart'), False, False, 0)
+    p = box(g, slide('vol', 'vol', 'sound', 'Volume'), slide('sun', 'screen', 'pc', 'Screen brightness'), foot, gap=12); p.set_size_request(400, -1); stage.open('quick', p, 'br'); rows['screen'].hide()
+    ask('wifi', None, wifi); ask('bt', None, bt, lambda e: show('bt', False, 'None in this PC')); ask('sound', None, snd)
+    def pc(s):
+        if stage.kind != 'quick': return
+        lamp(None if s['kbd'] is None else s['kbd'] > 0)
+        if s['screen'] is not None: bar['screen'].set_value(s['screen']); rows['screen'].show()
+    ask('pc', None, pc)
+
+
+# ---------- Notifications: programs hand them in the common way. They show for a moment, and stay in Windows+N.
+XML = '''<node><interface name="org.freedesktop.Notifications">
+<method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+<method name="CloseNotification"><arg type="u" direction="in"/></method><method name="GetCapabilities"><arg type="as" direction="out"/></method>
+<method name="GetServerInformation"><arg type="s" direction="out"/><arg type="s" direction="out"/><arg type="s" direction="out"/><arg type="s" direction="out"/></method>
+<signal name="NotificationClosed"><arg type="u"/><arg type="u"/></signal><signal name="ActionInvoked"><arg type="u"/><arg type="s"/></signal></interface></node>'''
+
+
+class Notes:
+    def __init__(self):
+        self.L, self.n, self.bus, self.pop, self.timer, self.month = [], 0, None, None, None, None
+        Gio.bus_own_name(Gio.BusType.SESSION, 'org.freedesktop.Notifications', Gio.BusNameOwnerFlags.NONE, self.start, None, None)
+
+    def start(self, bus, _): self.bus = bus; bus.register_object('/org/freedesktop/Notifications', Gio.DBusNodeInfo.new_for_xml(XML).interfaces[0], self.call, None, None)
+
+    def call(self, bus, who, path, face, m, args, inv):
+        a = args.unpack()
+        if m == 'GetCapabilities': inv.return_value(GLib.Variant('(as)', (['body', 'actions'],)))
+        elif m == 'GetServerInformation': inv.return_value(GLib.Variant('(ssss)', ('Selmora', 'Selmora', '1', '1.2')))
+        elif m == 'CloseNotification': self.hide(a[0]); inv.return_value(None)
+        else:
+            app, old, _, head, body, acts, hints, _ = a; self.n += 1; i = old or self.n
+            body = re.sub(r'<[^>]*>', '', body).replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&amp;', '&')
+            x = {'id': i, 'app': app, 'head': head[:200], 'body': body[:600], 'act': 'default' in acts[::2], 'from': hints.get('desktop-entry', ''), 't': time.strftime('%H:%M')}
+            self.L = ([x] + [y for y in self.L if y['id'] != i])[:30]; inv.return_value(GLib.Variant('(u)', (i,)))
+            if stage.kind == 'notes': self.fill()
+            elif not page['locked']: self.show(x)
+
+    def signal(self, n, v): self.bus.emit_signal(None, '/org/freedesktop/Notifications', 'org.freedesktop.Notifications', n, v)
+
+    def card(self, x, gone):
+        head = box(label(x['head'] or x['app'], wide=30), side=True); head.pack_end(button(icon('x', 14, 'dm'), gone, 'q', 'Remove'), False, False, 0); head.pack_end(label(x['t'], 'dm'), False, False, 0)
+        c = box(head, gap=3, cls='note')
+        if x['body']: c.pack_start(label(x['body'], 'dm', lines=4, wide=42), False, False, 0)
+        c.pack_start(label(x['app'], 'dm'), False, False, 0); e = Gtk.EventBox(); e.add(c); e.connect('button-press-event', lambda *_: (self.go(x), True)[1]); return e
+
+    def go(self, x):
+        """A click brings the program forward and tells it which one was clicked."""
+        self.drop(x); stage.close()
+        if x['act']: self.signal('ActionInvoked', GLib.Variant('(us)', (x['id'], 'default')))
+        w = (x['from'] + ' ' + x['app']).lower(); k = next((k for k in windows.programs() if windows.all[k]['app'].split('-')[0] in w), None)
+        if k: later(100, go_to, k)
+
+    def show(self, x):
+        self.hide(); paint(); w = self.pop = Gtk.Window(); w.x = x; Layer.init_for_window(w); Layer.set_layer(w, Layer.Layer.OVERLAY); Layer.set_namespace(w, 'selmora-note')
+        for e, m in ((Layer.Edge.TOP, 18), (Layer.Edge.RIGHT, 18)): Layer.set_anchor(w, e, True); Layer.set_margin(w, e, m)
+        w.set_visual(w.get_screen().get_rgba_visual() or w.get_screen().get_system_visual()); w.set_app_paintable(True); c = self.card(x, lambda: self.drop(x)); c.set_size_request(360, -1); w.add(c); w.show_all()
+        self.timer = GLib.timeout_add(6000, lambda: (setattr(self, 'timer', None), self.hide(), False)[2])
+
+    def hide(self, i=None):
+        if not self.pop or i and self.pop.x['id'] != i: return
+        if self.timer: GLib.source_remove(self.timer); self.timer = None
+        self.pop.destroy(); self.pop = None
+
+    def drop(self, x):
+        if self.pop and self.pop.x is x: self.hide()
+        self.L = [y for y in self.L if y is not x]; self.signal('NotificationClosed', GLib.Variant('(uu)', (x['id'], 2)))
+        if stage.kind == 'notes': self.fill()
+
+    def open(self):
+        if stage.kind == 'notes': return stage.close()
+        self.hide(); self.month = time.localtime()[:2]; self.b = box(gap=14); self.b.set_size_request(370, -1); stage.open('notes', self.b, 'br'); self.fill()
+
+    def turn(self, d): y, m = self.month; m += d; self.month = (y + (m - 1) // 12, (m - 1) % 12 + 1); self.fill()
+
+    def fill(self):
+        import calendar
+        for c in self.b.get_children(): c.destroy()
+        top = box(label('Notifications', 'h'), side=True); L = box(gap=6)
+        if self.L: top.pack_end(button('Clear all', lambda: [self.drop(x) for x in list(self.L)], 'q'), False, False, 0)
+        else: L.pack_start(label('Nothing new.', 'dm'), False, False, 0)
+        for x in self.L: L.pack_start(self.card(x, lambda x=x: self.drop(x)), False, False, 0)
+        y, m = self.month; now = time.localtime(); head = box(label(f'{calendar.month_name[m]} {y}', 'h'), side=True)
+        head.pack_end(button(icon('next', 18), lambda: self.turn(1), 'q', 'Next month'), False, False, 0); head.pack_end(button(icon('prev', 18), lambda: self.turn(-1), 'q', 'Month before'), False, False, 0)
+        g = Gtk.Grid(column_homogeneous=True, row_spacing=2)
+        for i, d in enumerate(('Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su')): g.attach(label(d, 'dm', left=False), i, 0, 1, 1)
+        for r, wk in enumerate(calendar.monthcalendar(y, m)):
+            for i, d in enumerate(wk):
+                if not d: continue
+                l = label(str(d), 'day', left=False); l.set_halign(Gtk.Align.CENTER); g.attach(l, i, r + 1, 1, 1)
+                if (y, m, d) == now[:3]: l.get_style_context().add_class('today')
+        for c in (top, scroll(L, 330), head, g): self.b.pack_start(c, False, False, 0)
+        self.b.show_all()
+
+
+# ---------- Windows+D and Windows+M
+away = []
+
+
+def desk(only=False):
+    """Puts every program away. Pressed again, the same ones come back."""
+    global away
+    up = [k for k in windows.programs() if 1 not in windows.all[k]['st']]
+    if up: away = [k for k in windows.order[::-1] if k in up] or up; [windows.minimize(k) for k in up]; d = next((k for k in windows.all if windows.is_desk(k)), None); d and windows.activate(d)
+    elif not only: [go_to(k) for k in away if k in windows.all]; away = []
+
+
+WORDS = {'tab': lambda: tabs.open(), 'tabback': lambda: tabs.open(True), 'clip': lambda: clips.open(), 'emoji': lambda: emoji.open(), 'run': run_box, 'quick': quick,
+         'notes': lambda: notes.open(), 'menu': quick_menu, 'cad': cad, 'project': project, 'desk': desk, 'mini': lambda: desk(True)}
+
+
+def hear(fd, _):
+    global buf
+    b = os.read(fd, 65536)
+    if not b: os._exit(0)              # the helper is gone, and starts a new one of these
+    buf += b; *L, buf = buf.split(b'\n')
+    for x in L:
+        d = json.loads(x)
+        if 'page' in d:
+            page.update(d['page']); a = windows.active()
+            if page['locked'] and stage.kind: stage.close(back=False)
+            if a is not None and windows.is_desk(a): windows.front(a)
+        elif d.get('key') in WORDS and not page['locked']:
+            try: WORDS[d['key']]()
+            except Exception as e: print('Panel', d['key'], 'did not work:', repr(e), file=sys.stderr, flush=True); stage.close()
+    return True
+
+
+buf = b''
+signal.signal(signal.SIGCHLD, signal.SIG_DFL); GLib.set_prgname('selmora')
+Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER); paint()
+windows = Windows(); stage = Stage(); tabs = Tabs(); clips = Clips(); emoji = Emoji(); notes = Notes()
+Gdk.Display.get_default().connect('monitor-removed', screen_gone)
+GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, hear)
+Gtk.main()

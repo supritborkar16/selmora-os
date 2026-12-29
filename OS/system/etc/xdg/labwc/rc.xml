@@ -13,10 +13,33 @@
     </windowRule>
     <windowRule identifier="brave-browser"><action name="ResizeTo" width="1280" height="700"/></windowRule>
     <windowRule identifier="spotify"><action name="ResizeTo" width="1280" height="700"/></windowRule>
+    <windowRule identifier="com.anthropic.Claude"><action name="ResizeTo" width="1280" height="700"/></windowRule>
   </windowRules>
   <keyboard>
-    <keybind key="A-Tab"><action name="NextWindow"/></keybind>
-    <keybind key="A-S-Tab"><action name="PreviousWindow"/></keybind>
+    <!-- These open above every program, see "overlay". -->
+    <keybind key="A-Tab"><action name="Execute" command="/usr/lib/usbkit/key tab"/></keybind>
+    <keybind key="A-S-Tab"><action name="Execute" command="/usr/lib/usbkit/key tabback"/></keybind>
+    <keybind key="W-v"><action name="Execute" command="/usr/lib/usbkit/key clip"/></keybind>
+    <keybind key="W-period"><action name="Execute" command="/usr/lib/usbkit/key emoji"/></keybind>
+    <keybind key="W-a"><action name="Execute" command="/usr/lib/usbkit/key quick"/></keybind>
+    <keybind key="W-n"><action name="Execute" command="/usr/lib/usbkit/key notes"/></keybind>
+    <keybind key="W-r"><action name="Execute" command="/usr/lib/usbkit/key run"/></keybind>
+    <keybind key="W-x"><action name="Execute" command="/usr/lib/usbkit/key menu"/></keybind>
+    <keybind key="W-p"><action name="Execute" command="/usr/lib/usbkit/key project"/></keybind>
+    <keybind key="C-A-Delete"><action name="Execute" command="/usr/lib/usbkit/key cad"/></keybind>
+    <keybind key="W-m"><action name="Execute" command="/usr/lib/usbkit/key mini"/></keybind>
+    <!-- And these are for the desktop. -->
+    <keybind key="C-S-Escape"><action name="Execute" command="/usr/lib/usbkit/key taskman"/></keybind>
+    <keybind key="W-C-Left"><action name="Execute" command="/usr/lib/usbkit/key deskprev"/></keybind>
+    <keybind key="W-C-Right"><action name="Execute" command="/usr/lib/usbkit/key desknext"/></keybind>
+    <keybind key="W-C-d"><action name="Execute" command="/usr/lib/usbkit/key desknew"/></keybind>
+    <keybind key="W-C-F4"><action name="Execute" command="/usr/lib/usbkit/key deskclose"/></keybind>
+    <!-- The magnifier. -->
+    <keybind key="W-equal"><action name="ZoomIn"/></keybind>
+    <keybind key="W-plus"><action name="ZoomIn"/></keybind>
+    <keybind key="W-KP_Add"><action name="ZoomIn"/></keybind>
+    <keybind key="W-minus"><action name="ZoomOut"/></keybind>
+    <keybind key="W-KP_Subtract"><action name="ZoomOut"/></keybind>
     <!-- The Windows key puts every program away and shows the desktop. -->
     <keybind key="Super_L" onRelease="yes">
       <action name="ForEach">
@@ -25,19 +48,29 @@
         <else><action name="Iconify"/></else>
       </action>
     </keybind>
-    <keybind key="W-d">
-      <action name="ForEach">
-        <query identifier="chrome-127.0.0.1*"/>
-        <then><action name="Focus"/></then>
-        <else><action name="Iconify"/></else>
-      </action>
-    </keybind>
+    <!-- The same, but pressed again they come back. -->
+    <keybind key="W-d"><action name="Execute" command="/usr/lib/usbkit/key desk"/></keybind>
     <!-- These reach the desktop from anywhere, also while Brave, Spotify or the terminal has the keyboard. -->
     <keybind key="W-s"><action name="Execute" command="/usr/lib/usbkit/key launch"/></keybind>
+    <keybind key="W-space"><action name="Execute" command="/usr/lib/usbkit/key launch"/></keybind>
+    <keybind key="W-t"><action name="Execute" command="/usr/lib/usbkit/key term"/></keybind>
+    <keybind key="W-c"><action name="Execute" command="/usr/lib/usbkit/key claude"/></keybind>
+    <keybind key="W-w"><action name="Execute" command="/usr/lib/usbkit/key walls"/></keybind>
+    <keybind key="W-b"><action name="Execute" command="/usr/lib/usbkit/open brave"/></keybind>
+    <keybind key="W-1"><action name="Execute" command="/usr/lib/usbkit/key 1"/></keybind>
+    <keybind key="W-2"><action name="Execute" command="/usr/lib/usbkit/key 2"/></keybind>
+    <keybind key="W-3"><action name="Execute" command="/usr/lib/usbkit/key 3"/></keybind>
+    <keybind key="W-4"><action name="Execute" command="/usr/lib/usbkit/key 4"/></keybind>
+    <keybind key="W-5"><action name="Execute" command="/usr/lib/usbkit/key 5"/></keybind>
     <keybind key="W-Tab"><action name="Execute" command="/usr/lib/usbkit/key over"/></keybind>
     <keybind key="W-e"><action name="Execute" command="/usr/lib/usbkit/key files"/></keybind>
     <keybind key="W-i"><action name="Execute" command="/usr/lib/usbkit/key settings"/></keybind>
     <keybind key="W-Return"><action name="Execute" command="/usr/lib/usbkit/key term"/></keybind>
+    <!-- A picture of a part of the screen. Laptops with a screenshot key send the second or third one. -->
+    <keybind key="F11"><action name="Execute" command="/usr/lib/usbkit/shot"/></keybind>
+    <keybind key="W-S-s"><action name="Execute" command="/usr/lib/usbkit/shot"/></keybind>
+    <keybind key="XF86SelectiveScreenshot"><action name="Execute" command="/usr/lib/usbkit/shot"/></keybind>
+    <keybind key="Print"><action name="Execute" command="/usr/lib/usbkit/shot full"/></keybind>
     <keybind key="W-l"><action name="Execute" command="/usr/lib/usbkit/key lock"/></keybind>
     <!-- The desktop itself is a window too. It must never be closed or moved, so it gets the key instead. -->
     <keybind key="A-F4">
@@ -47,17 +80,31 @@
         <else><action name="Close"/></else>
       </action>
     </keybind>
+    <keybind key="W-q">
+      <action name="If">
+        <query identifier="chrome-127.0.0.1*"/>
+        <then><action name="Execute" command="/usr/lib/usbkit/key close"/></then>
+        <else><action name="Close"/></else>
+      </action>
+    </keybind>
+    <keybind key="W-f">
+      <action name="If">
+        <query identifier="chrome-127.0.0.1*"/>
+        <then><action name="Execute" command="/usr/lib/usbkit/key full"/></then>
+        <else><action name="ToggleFullscreen"/></else>
+      </action>
+    </keybind>
     <keybind key="W-Up">
-      <action name="If"><query identifier="chrome-127.0.0.1*"/><else><action name="ToggleMaximize"/></else></action>
+      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key up"/></then><else><action name="ToggleMaximize"/></else></action>
     </keybind>
     <keybind key="W-Down">
-      <action name="If"><query identifier="chrome-127.0.0.1*"/><else><action name="Iconify"/></else></action>
+      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key down"/></then><else><action name="Iconify"/></else></action>
     </keybind>
     <keybind key="W-Left">
-      <action name="If"><query identifier="chrome-127.0.0.1*"/><else><action name="SnapToEdge" direction="left"/></else></action>
+      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key left"/></then><else><action name="SnapToEdge" direction="left"/></else></action>
     </keybind>
     <keybind key="W-Right">
-      <action name="If"><query identifier="chrome-127.0.0.1*"/><else><action name="SnapToEdge" direction="right"/></else></action>
+      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key right"/></then><else><action name="SnapToEdge" direction="right"/></else></action>
     </keybind>
     <!-- Light of the screen and of the keyboard. Windows key + K is for keyboards whose own light key does nothing here. -->
     <keybind key="XF86MonBrightnessUp"><action name="Execute" command="/usr/lib/usbkit/key screen+"/></keybind>
@@ -66,10 +113,15 @@
     <keybind key="XF86KbdBrightnessDown"><action name="Execute" command="/usr/lib/usbkit/key kbd-"/></keybind>
     <keybind key="XF86KbdLightOnOff"><action name="Execute" command="/usr/lib/usbkit/key kbd"/></keybind>
     <keybind key="W-k"><action name="Execute" command="/usr/lib/usbkit/key kbd"/></keybind>
+    <keybind key="XF86AudioPlay"><action name="Execute" command="/usr/lib/usbkit/key play"/></keybind>
+    <keybind key="XF86AudioPause"><action name="Execute" command="/usr/lib/usbkit/key play"/></keybind>
+    <keybind key="XF86AudioNext"><action name="Execute" command="/usr/lib/usbkit/key next"/></keybind>
+    <keybind key="XF86AudioPrev"><action name="Execute" command="/usr/lib/usbkit/key prev"/></keybind>
     <keybind key="XF86AudioMicMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"/></keybind>
     <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"/></keybind>
     <keybind key="XF86AudioLowerVolume"><action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"/></keybind>
     <keybind key="XF86AudioMute"><action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"/></keybind>
   </keyboard>
+  <magnifier><width>-1</width><height>-1</height><initScale>1.5</initScale><increment>0.5</increment></magnifier>
   <mouse><default/></mouse>
 </labwc_config>

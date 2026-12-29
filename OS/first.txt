@@ -66,6 +66,8 @@ opt/usbkit/engine/core.js
 opt/usbkit/engine/more.js
 opt/usbkit/engine/parts.js
 opt/usbkit/engine/real.js
+opt/usbkit/engine/media.js
+opt/usbkit/engine/weather.js
 opt/usbkit/engine/setup.js
 opt/usbkit/engine/shell.js
 opt/usbkit/engine/shells.js
@@ -755,6 +757,9 @@ usr/lib/usbkit/desktop
 usr/lib/usbkit/grow
 usr/lib/usbkit/helper
 usr/lib/usbkit/session
+usr/lib/usbkit/system.py
+usr/lib/usbkit/media.py
+usr/lib/usbkit/weather.py
 usr/lib/x86_64-linux-gnu/NetworkManager/1.52.1/libnm-device-plugin-adsl.so
 usr/lib/x86_64-linux-gnu/NetworkManager/1.52.1/libnm-device-plugin-bluetooth.so
 usr/lib/x86_64-linux-gnu/NetworkManager/1.52.1/libnm-device-plugin-team.so

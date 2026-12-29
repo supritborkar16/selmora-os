@@ -1,6 +1,6 @@
 #!/bin/bash
 # Claude Code, with everything it remembers (login, history) kept in one folder on the stick.
 P=$HOME/.private
-[ -d "$P" ] || { echo 'Open Claude on the desktop once first.'; exit 1; }
+[ -d "$P" ] || { echo 'Open Claude Code on the desktop once first.'; exit 1; }
 export CLAUDE_CONFIG_DIR=$P/claude DISABLE_AUTOUPDATER=1 BROWSER=/usr/lib/usbkit/browser
 exec /usr/bin/claude "$@"
