@@ -1,0 +1,4 @@
+#!/bin/sh
+# labwc runs this for a system key. The helper does the work, see "keys" there.
+P=$XDG_RUNTIME_DIR/usbkit.keys
+[ -p "$P" ] && exec timeout 1 sh -c 'echo "$1" > "$2"' - "$1" "$P"

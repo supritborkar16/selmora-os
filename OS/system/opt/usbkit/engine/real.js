@@ -8,7 +8,10 @@ const size=n=>{for(const u of['B','KB','MB','GB'])if(n<1000||u==='GB')return(n<1
 // It starts at once, so a slow PC is not taken for a broken one. 'up': the desktop is drawn. 'bad': an error, and 15 seconds later still nothing drawn.
 // It also carries the list of open windows, see the end of this file.
 let drawn=false,told,wire,before,sent='';const tell=t=>{told=t;if(wire?.readyState===1)wire.send(t)};
-(function line(){const s=wire=new WebSocket(`ws://${location.host}/api/alive`);s.onopen=()=>{sent='';if(told)s.send(told)};s.onmessage=e=>{if(e.data==='?')s.send('.');else before??=JSON.parse(e.data)};s.onclose=()=>setTimeout(line,1000)})();
+// Keys with the Windows key, from anywhere: labwc hears them, the helper passes them on. An app that is already in front stays open.
+const sysKey=k=>{if(!drawn||B.classList.contains('locked'))return;if(k==='launch'||k==='over')return toggle(k);if(k!=='close')for(const c of['launch','strip','over','side'])if(B.classList.contains(c))toggle(c,false);
+  if(APPS[k]&&k!=='term'){if(desks[cur].on?.id!==k)start(k)}else ACT[k]?.[1]()};
+(function line(){const s=wire=new WebSocket(`ws://${location.host}/api/alive`);s.onopen=()=>{sent='';if(told)s.send(told)};s.onmessage=e=>{if(e.data==='?')s.send('.');else if(e.data[0]==='!')sysKey(e.data.slice(1));else before??=JSON.parse(e.data)};s.onclose=()=>setTimeout(line,1000)})();
 on('set',()=>{if(!drawn){drawn=true;tell('up')}});
 for(const k of['error','unhandledrejection'])addEventListener(k,()=>{if(!drawn)setTimeout(()=>drawn||tell('bad'),15000)});
 // Your own CSS can hide everything, on every start. Ctrl+Alt+0 always takes it away.
@@ -18,7 +21,7 @@ setTimeout(()=>API('stats').then(s=>s.safe&&toast('Selmora had trouble starting,
 // ---------- System numbers
 D.free=D.size=0;D.h.fill(0);D.m.fill(0);
 let asking=false;
-live=()=>{if(asking)return;asking=true;API('stats').then(s=>{Object.assign(D,{cpu:s.cpu,mem:s.mem,tmp:s.tmp,bat:s.bat??100,has:s.bat!=null,chg:s.plug,free:s.free,size:s.size,disk:s.size?100-s.free/s.size*100:0});D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift()},()=>{}).finally(()=>asking=false)};
+live=()=>{if(asking)return;asking=true;API('stats').then(s=>{if(Q.lamp!==s.lamp){Q.lamp=s.lamp;emit('q')}Object.assign(D,{cpu:s.cpu,mem:s.mem,tmp:s.tmp,bat:s.bat??100,has:s.bat!=null,chg:s.plug,free:s.free,size:s.size,disk:s.size?100-s.free/s.size*100:0});D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift()},()=>{}).finally(()=>asking=false)};
 WG.storage.mk=(e,o)=>{
   if(o.v==='bar'){e.innerHTML='<div class="in" style="justify-content:center;gap:.5rem"><div class="row sb"><b>Your space</b><span class="dm"></span></div><div class="track"><i></i></div></div>';every(e,()=>{e.querySelector('span').textContent=`${size(D.size-D.free)} of ${size(D.size)}`;e.querySelector('i').style.transform=`scaleX(${D.disk/100})`})}
   else{e.innerHTML=pill('disk','x','free for your files');every(e,()=>e.querySelector('[data-x]').textContent=size(D.free))}};
@@ -91,12 +94,12 @@ addEventListener('keydown',e=>{const w=desks[cur].on;
   e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)w.e.querySelector('.body button,.body input,.body textarea')?.focus()},true);
 
 // ---------- Switches. Only the ones that do something are here.
-WG.toggles.mk=(e,o)=>{const T=o?.v==='tiles',L=[['wifi','wifi','Wi-Fi'],['night','moon','Night light'],['dark','sun','Dark'],['lock','lock','Lock'],['power','power','Power']];
+WG.toggles.mk=(e,o)=>{const T=o?.v==='tiles',L=[['wifi','wifi','Wi-Fi'],['night','moon','Night light'],['lamp','keys','Keyboard light'],['dark','sun','Dark'],['lock','lock','Lock'],['power','power','Power']];
   e.innerHTML=T?`<div class="qt">${L.map(([k,i,n])=>`<button data-k="${k}"><i>${ic(i)}</i><span><b class="ell">${n}</b><small></small></span></button>`).join('')}</div>`
     :`<div class="in"><div class="tg">${L.map(([k,i,n])=>`<button data-k="${k}">${ic(i)}<span class="ell">${n}</span></button>`).join('')}</div></div>`;
-  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k,v=k==='dark'?dark:!!Q[k];b.classList.toggle('on',v);if(T)b.querySelector('small').textContent=k==='lock'?'Now':k==='power'?'Shut down':v?'On':'Off'});
+  const f=()=>e.querySelectorAll('[data-k]').forEach(b=>{const k=b.dataset.k,v=k==='dark'?dark:!!Q[k];b.classList.toggle('on',v);if(k==='lamp')b.style.display=Q.lamp==null?'none':'';if(T)b.querySelector('small').textContent=k==='lock'?'Now':k==='power'?'Shut down':v?'On':'Off'});
   f();on('set',f);on('q',f);net(API('wifi')).catch(()=>{Q.wifi=false;f()});
-  e.onclick=v=>{const k=v.target.closest('[data-k]')?.dataset.k;if(!k)return;if(k==='lock')return lock(true);if(k==='power')return start('power');if(k==='dark')return set({mode:dark?'light':'dark'});
+  e.onclick=v=>{const k=v.target.closest('[data-k]')?.dataset.k;if(!k)return;if(k==='lock')return lock(true);if(k==='power')return start('power');if(k==='lamp')return API('light',{}).then(s=>{Q.lamp=s.on;emit('q')},x=>toast(x.message));if(k==='dark')return set({mode:dark?'light':'dark'});
     if(k==='wifi')return net(API('wifi',{on:!Q.wifi})).catch(x=>toast(x.message));Q.night=!Q.night;$('warm').style.opacity=Q.night?.17:0;emit('q')}};
 
 // ---------- Music: the songs in your Music folder.
@@ -183,7 +186,8 @@ function shell(b,w,ask=''){
   let h;const ro=new ResizeObserver(()=>{clearTimeout(h);h=setTimeout(()=>b.isConnected&&box.offsetWidth&&fit.fit(),90)});ro.observe(box);
   on('set',()=>setTimeout(()=>{if(b.isConnected)t.options.theme=inks()}));
   const end=setInterval(()=>{if(!b.isConnected){clearInterval(end);ro.disconnect();ws.close(1000);t.dispose()}},500);
-  b.onclick=()=>t.focus();setTimeout(()=>{if(!B.classList.contains('locked')&&b.isConnected&&desks[cur].on===w)t.focus()},80)}
+  // A terminal that came with a layout waits for a click, so Space and the other shortcuts work there too.
+  b.onclick=()=>t.focus();setTimeout(()=>{if(!w.auto&&!B.classList.contains('locked')&&b.isConnected&&desks[cur].on===w)t.focus()},80)}
 
 // The first terminal is slow to open because its font and code are still cold. Warm them up once, out of sight.
 setTimeout(()=>requestIdleCallback(()=>document.fonts.load('15px "Cascadia Mono"').catch(()=>{}).then(()=>{
@@ -208,7 +212,7 @@ APPS.claude.make=(b,w)=>{named(w);locked(b,w,()=>shell(b,w,'&app=claude'+(w.arg?
 IC.waves='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM7.200 9.600c3.300-1 6.900-.7 9.800.9M7.800 12.600c2.800-.8 5.700-.5 8 .8M8.400 15.500c2.200-.6 4.300-.4 6.200.6';
 for(const[k,n,i,info,c]of[['brave','Brave','globe','Browse the web',[25,'#e2502b']],['spotify','Spotify','waves','Music from your account',[145,'#1f9d4d']]]){
   APPC[k]=c;BASE.pins.splice(-2,0,k);
-  APPS[k]={n,i,info,float:true,make:(b,w)=>locked(b,w,()=>{b.innerHTML=`<p class="dm" style="height:100%;display:grid;place-content:center">Opening ${n}</p>`;API('program',{op:'open',n:k}).catch(e=>toast(e.message)).finally(()=>closeW(w))})}}
+  APPS[k]={n,i,info,float:true,make:(b,w)=>locked(b,w,()=>{b.innerHTML=`<p class="dm" style="height:100%;display:grid;place-content:center;text-align:center">Opening ${n}<br>The first time can take a minute on a slow stick.</p>`;API('program',{op:'open',n:k}).catch(e=>toast(e.message)).finally(()=>closeW(w))})}}
 // A desktop saved before these two existed gets them in its dock once.
 if(!store.get('programs')){const s=store.get('now');if(Array.isArray(s?.pins)){s.pins.push(...['brave','spotify'].filter(k=>!s.pins.includes(k)));store.set('now',s)}store.set('programs',1)}
 // Watching something in Brave is not being away. And the lock screen has to cover their windows too.

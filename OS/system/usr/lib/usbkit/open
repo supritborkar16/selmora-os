@@ -1,6 +1,7 @@
 #!/bin/sh
 # Opens Brave or Spotify, or brings it forward when it is already open. Also takes a web address.
 # Logins and history stay on the stick without a password, like Claude's: the owner chose that. Downloads go to the normal Downloads folder.
+# Copies of web pages stay in memory: a slow stick has enough to do.
 P=$HOME/.private; [ -d "$P" ] || exit 1
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} XDG_CONFIG_HOME=$P/config XDG_CACHE_HOME=$P/cache BROWSER=/usr/lib/usbkit/open
 [ -e /dev/dri/renderD128 ] || export LIBGL_ALWAYS_SOFTWARE=1
@@ -21,8 +22,9 @@ if [ $ID = spotify ]; then
   setsid -f choom -n 800 -- /usr/bin/spotify --ozone-platform=wayland ${URL:+"--uri=$URL"} >/dev/null 2>&1
 else
   setsid -f choom -n 800 -- /usr/bin/brave-browser --ozone-platform=wayland --password-store=basic --no-first-run --hide-crash-restore-bubble \
-    --disk-cache-size=100000000 ${URL:+"$URL"} >/dev/null 2>&1
+    --disk-cache-dir=/tmp/brave-cache --disk-cache-size=60000000 ${URL:+"$URL"} >/dev/null 2>&1
 fi
-timeout 40 wlrctl toplevel waitfor "app_id:$ID" || exit 1
+# The first time takes long on a slow stick.
+timeout 150 wlrctl toplevel waitfor "app_id:$ID" || exit 1
 # A link sent to a window that was put away should bring it back.
 wlrctl toplevel focus "app_id:$ID"

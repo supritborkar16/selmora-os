@@ -186,7 +186,7 @@ async def stats(req):
     tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
     bat = battery()
     return web.json_response({
-        'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
+        'lamp': lit(), 'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
         'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
         'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
         'bat': bat[0] if bat else None, 'plug': bat[1] if bat else True})
@@ -240,14 +240,19 @@ async def vault(req):
 PROGRAMS = {'brave': 'brave-browser', 'spotify': 'spotify'}
 
 
+async def hide():
+    env = {'WAYLAND_DISPLAY': 'wayland-0'} | os.environ
+    for a in PROGRAMS.values():
+        await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'minimize', 'app_id:' + a, env=env)).wait()
+    # The keyboard goes back to the desktop, or "press any key" on the lock screen would not hear a key.
+    await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'focus', 'app_id:chrome-127.0.0.1__-Default', env=env)).wait()
+
+
 async def program(req):
     """Opens Brave or Spotify above the desktop, or puts them out of sight."""
     d = await req.json(); env = {'WAYLAND_DISPLAY': 'wayland-0'} | os.environ
     if d['op'] == 'hide':
-        for a in PROGRAMS.values():
-            await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'minimize', 'app_id:' + a, env=env)).wait()
-        # The keyboard goes back to the desktop, or "press any key" on the lock screen would not hear a key.
-        await (await asyncio.create_subprocess_exec('wlrctl', 'toplevel', 'focus', 'app_id:chrome-127.0.0.1__-Default', env=env)).wait()
+        await hide()
         return web.json_response({})
     if d['n'] not in PROGRAMS: raise ValueError('Unknown program.')
     if vstate() != 'open': raise ValueError('Open it on the desktop first.')
@@ -389,8 +394,84 @@ async def watch():
         beat['t'] = time.monotonic()
 
 
+# The light of the screen and of the keyboard. Many laptops change the keyboard's by themselves when its key is pressed,
+# and forget it when they are switched off, so it is looked at now and then and kept on the stick.
+KBD = HOME / '.usbkit/keyboard-light'
+kbd = {'was': None}
+
+
+def lights(kind):
+    if kind == 'kbd': return sorted(Path('/sys/class/leds').glob('*kbd_backlight*'))[:1]
+    # Some PCs list the same screen twice. The kernel says to prefer them in this order.
+    p = list(Path('/sys/class/backlight').glob('*'))
+    for t in ('firmware', 'platform', 'raw'):
+        if q := [x for x in p if read(x / 'type') == t]: return q
+    return []
+
+
+def level(p):
+    return int(read(p / 'brightness', 0)), int(read(p / 'max_brightness', 0)) or 1
+
+
+def light(kind, how):
+    """how: '+', '-', or '' for the next level (off after the brightest)."""
+    for p in lights(kind):
+        n, top = level(p); step = max(1, round(top / 10)) if kind == 'screen' else max(1, round(top / 3))
+        n = n + step if how == '+' else n - step if how == '-' else 0 if n >= top else n + step
+        # The screen never goes fully dark, or you could not see how to turn it back up.
+        (p / 'brightness').write_text(str(max(max(1, top // 50) if kind == 'screen' else 0, min(top, n))))
+
+
+def keep_kbd():
+    for p in lights('kbd'):
+        n, top = level(p)
+        if kbd['was'] is None:   # just started: what it was last time, or half
+            old = read(KBD, ''); n = min(top, int(old)) if old.isdigit() else (top + 1) // 2
+            (p / 'brightness').write_text(str(n))
+        elif n != kbd['was']:
+            KBD.parent.mkdir(exist_ok=True); KBD.write_text(str(n))
+        kbd['was'] = n
+
+
+def lit():
+    """Is the keyboard light on? None when this PC has none."""
+    p = lights('kbd')
+    return level(p[0])[0] > 0 if p else None
+
+
+async def lamp(req):
+    light('kbd', '')
+    return web.json_response({'on': lit()})
+
+
+async def keys():
+    """Keys that work everywhere. labwc catches them and writes a word here, see "key"."""
+    p = RUN / 'usbkit.keys'; p.unlink(missing_ok=True); os.mkfifo(p, 0o600)
+    fd = os.open(p, os.O_RDWR | os.O_NONBLOCK); some = asyncio.Event()
+    asyncio.get_running_loop().add_reader(fd, some.set)
+    while True:
+        await some.wait(); some.clear()
+        try: words = os.read(fd, 4096).decode(errors='replace').split()
+        except BlockingIOError: continue
+        for k in words:
+            try:
+                if k in ('screen+', 'screen-', 'kbd+', 'kbd-', 'kbd'): light(k.rstrip('+-'), k[-1] if k[-1] in '+-' else '')
+                elif k in ('launch', 'over', 'files', 'settings', 'term', 'lock', 'close'):
+                    if k != 'close': await hide()
+                    for ws in list(pages): await asyncio.wait_for(ws.send_str('!' + k), 2)
+            except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as e: print('Key', k, 'did not work:', e, flush=True)
+
+
+async def lamps():
+    while True:
+        try: keep_kbd()
+        except (OSError, ValueError): pass   # not ready yet, or a full stick
+        await asyncio.sleep(2)
+
+
 async def watching(app):
-    job = asyncio.create_task(watch()); yield; job.cancel()
+    jobs = [asyncio.create_task(x()) for x in (watch, keys, lamps)]; yield
+    for j in jobs: j.cancel()
 
 
 async def run(*a, say=None):
@@ -464,6 +545,6 @@ async def home(req): return web.FileResponse(WEB / 'desktop.html')
 vstate()   # makes the folder for the logins, so links work before any program was opened
 app = web.Application(middlewares=[guard], client_max_size=32 << 20)
 app.add_routes([web.get('/', home), web.get('/api/ls', ls), web.get('/api/raw', raw), web.get('/api/stats', stats),
-                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.get('/api/sound', sound), web.post('/api/sound', sound), *backup.routes(free), web.static('/', WEB)])
+                web.get('/api/term', term), web.get('/api/alive', alive), web.post('/api/do', do), web.get('/api/vault', vault), web.post('/api/vault', vault), web.post('/api/power', power), web.post('/api/program', program), web.get('/api/wifi', wifi), web.post('/api/wifi', wifi), web.post('/api/light', lamp), web.get('/api/sound', sound), web.post('/api/sound', sound), *backup.routes(free), web.static('/', WEB)])
 app.cleanup_ctx.append(watching)
 web.run_app(app, sock=s, print=None, access_log=None)

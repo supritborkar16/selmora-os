@@ -101,7 +101,7 @@ function overview(){const h=$('over');h.innerHTML='';desks.forEach((D,i)=>{const
 // ---------- Search
 let hits=[],hi=0;
 const plain=s=>s.toLowerCase();
-function pool(){return[...Object.keys(APPS).filter(k=>k!=='empty').map(k=>({n:APPS[k].n,d:APPS[k].info,i:APPS[k].i,go:()=>k==='walls'?openW('walls'):start(k)})),
+function pool(){return[{n:'Layouts',d:'Pick a theme for the desktop',i:'grid',go:()=>openSet('layouts')},...Object.keys(APPS).filter(k=>k!=='empty').map(k=>({n:APPS[k].n,d:APPS[k].info,i:APPS[k].i,go:()=>k==='walls'?openW('walls'):start(k)})),
   ...Object.entries({edit:['Edit the desktop','Move bars and widgets','pen'],shuffle:['Surprise me','A random new look','dice'],panel:['Quick panel','Sliders and switches','gear'],over:['All desktops','See everything open','win'],lock:['Lock','Show the lock screen','lock'],mode:['Light or dark','Switch the mode','moon'],undo:['Undo','Take back the last change','undo']}).map(([k,v])=>({n:v[0],d:v[1],i:v[2],go:()=>ACT[k][1]()})),
   ...Object.keys(LAYOUTS).map(k=>({n:LAYOUTS[k].n,d:'Layout',i:'bars',x:1,go:()=>use(k)})),...Object.keys(mine()).map(k=>({n:k,d:'Your layout',i:'bars',x:1,go:()=>use(k,true)})),
   ...Object.entries(PG).flatMap(([p,g])=>(g.rows||[]).filter(r=>r.l&&r.t!=='head').map(r=>({n:r.l,d:'Settings, '+g.n,i:g.i,x:1,go:()=>openSet(p,r.l)}))),...WALLS.map(x=>({n:x.n,d:'Wallpaper',i:'img',x:1,go:()=>set({wall:x.id})}))]}
@@ -234,7 +234,8 @@ $('strip').addEventListener('wheel',e=>{$('strip').firstElementChild.scrollLeft+
 $('hits').onclick=e=>{const b=e.target.closest('[data-i]');if(b){hi=+b.dataset.i;pick()}};$('q').oninput=find;$('launch').onclick=e=>{if(e.target===$('launch'))toggle('launch',false)};$('over').onclick=e=>{if(e.target===$('over'))toggle('over',false)};
 $('lock').onclick=()=>lock(false);
 let wt=0;addEventListener('wheel',e=>{if(e.target.closest('.win,#side,#strip,#launch,#over,#add,.pop,textarea')||B.classList.contains('locked')||B.classList.contains('edit')||performance.now()-wt<450||Math.abs(e.deltaY)<8)return;wt=performance.now();go(cur+Math.sign(e.deltaY))},{passive:true});
-addEventListener('keydown',e=>{
+let clicked=null;addEventListener('pointerdown',e=>clicked=e.target.closest?.('button,[role=button]'),true);
+addEventListener('keydown',e=>{if(e.key==='Tab')clicked=null;
   if(['Alt','Control','Shift','Meta','F11','F5','F12'].includes(e.key))return;
   if(B.classList.contains('locked')){e.preventDefault();return lock(false)}
   const combo=(e.ctrlKey?'ctrl+':'')+(e.altKey?'alt+':'')+(e.shiftKey&&e.key.length>1?'shift+':'')+(e.key.length===1?e.key.toLowerCase():e.key);
@@ -245,7 +246,8 @@ addEventListener('keydown',e=>{
   if(e.ctrlKey&&e.code==='Space'){e.preventDefault();return toggle('launch')}
   if(sel&&(e.key==='Delete'||e.key==='Backspace')&&B.classList.contains('edit')){const id=sel;sel=null;return set({widgets:S.widgets.filter(o=>o.id!==id)})}
   if(B.classList.contains('strip')&&/^Arrow(Left|Right)$/.test(e.key)){e.preventDefault();nextWall(e.key==='ArrowRight'?1:-1);return strip()}
-  if((e.key===' '||e.key==='Enter')&&e.target.matches?.('button,[role=button]')){if(!e.target.matches('button')){e.preventDefault();e.target.click()}return}
+  // Space presses a button reached with the keyboard. One that was only clicked with the mouse does not hold on to it.
+  if((e.key===' '&&e.target!==clicked||e.key==='Enter')&&e.target.matches?.('button,[role=button]')){if(!e.target.matches('button')){e.preventDefault();e.target.click()}return}
   if(e.target.matches?.('input[type=range]')&&/^Arrow|Page|Home|End/.test(e.key))return;
   if(/^[1-5]$/.test(combo)){return go(combo-1)}
   const a=Object.keys(ACT).find(k=>S.keys[k]===combo);if(a){if(B.classList.contains('edit')&&!['edit','undo','redo','shuffle','mode','nextwall','layout','walls'].includes(a))return;e.preventDefault();if(document.activeElement!==B)document.activeElement.blur();return ACT[a][1]()}
