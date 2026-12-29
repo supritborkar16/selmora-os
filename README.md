@@ -1,41 +1,72 @@
 <div align="center">
 
-# Selmora OS
+<picture><source media="(prefers-color-scheme: dark)" srcset="logo/logo-for-dark.svg"><img src="logo/logo-for-light.svg" alt="Selmora OS" width="420"></picture>
 
 **A Linux desktop of its own, made to live on a USB stick.**
 
-It starts straight into the desktop, takes its colours from your wallpaper, and lets you change nearly everything you see.
+It starts straight into the desktop, takes its colours from your wallpaper, and lets you change nearly everything you see. Find more desktops on [Selmora Screens](https://github.com/supritborkar16/selmora-screens).
 
-![Debian 13](https://img.shields.io/badge/Debian-13-A81D33?style=for-the-badge&logo=debian&logoColor=white)
-![Runs in a virtual machine](https://img.shields.io/badge/runs_in-a_virtual_machine-2b5f75?style=for-the-badge&logo=qemu&logoColor=white)
+[![Watch the video](https://img.shields.io/badge/watch-the_video-f4b2ab?style=for-the-badge)](docs/demo.mp4)
+![Debian 13](https://img.shields.io/badge/built_on-Debian_13-2b5f75?style=for-the-badge)
 ![Status: early](https://img.shields.io/badge/status-early-f4c84e?style=for-the-badge)
 
-<img src="docs/hero.webp" alt="The Selmora desktop: a large clock, calendar, music and weather over a night city with a passing train" width="100%">
+<a href="docs/demo.mp4"><img src="docs/demo.webp" alt="Video of Selmora OS: unlocking, searching, changing the wallpaper, using the terminal, moving a widget and switching layouts" width="100%"></a>
 
-[Layouts](#one-desktop-fifteen-layouts) · [Shortcuts](#shortcuts) · [What works](#what-works-today) · [Build it](#build-it) · [How it works](#how-it-works)
+[Layouts](#15-layouts-to-start-from) · [Make it yours](#make-it-yours) · [Shortcuts](#shortcuts) · [What works](#what-works-today) · [Build it](#build-it) · [How it works](#how-it-works)
 
 </div>
 
-## One desktop, fifteen layouts
+## 15 layouts to start from
 
 A layout changes the bars, widgets, shapes, fonts and motion together. Start from one, change what you like, and save it as your own.
 
+<img src="docs/island.webp" alt="Night island layout" width="100%">
+
+**Night island**: glass cards, rain, and a small bar on the side.
+
 <table>
 <tr>
-<td width="50%"><img src="docs/island.webp" alt="Night island layout"><br><b>Night island</b>: glass cards, rain, and a small bar on the side</td>
-<td width="50%"><img src="docs/angular.webp" alt="Angular layout"><br><b>Angular</b>: slanted bars and strong colour</td>
+<td width="50%"><img src="docs/blossom.webp" alt="Blossom layout"><br><b>Blossom</b>: a tall clock, soft cards and falling petals. It starts with this one</td>
+<td width="50%"><img src="docs/angular.webp" alt="Angular layout"><br><b>Angular</b>: slanted bars, sharp corners and strong colour</td>
 </tr>
 <tr>
-<td><img src="docs/mist.webp" alt="Mist layout"><br><b>Mist</b>: soft shapes, a flower clock, springy motion</td>
-<td><img src="docs/paper.webp" alt="Paper layout"><br><b>Paper</b>: light, square, and the time in words</td>
+<td><img src="docs/paper.webp" alt="Paper layout"><br><b>Paper</b>: ink on white, with the time in words</td>
+<td><img src="docs/mist.webp" alt="Mist layout"><br><b>Mist</b>: round shapes, a flower clock and springy motion</td>
 </tr>
 <tr>
 <td><img src="docs/terminal.webp" alt="Terminal layout"><br><b>Terminal</b>: one font, thin borders, no wasted space</td>
-<td><img src="docs/hero.webp" alt="Blossom layout"><br><b>Blossom</b>: the one it starts with</td>
+<td><img src="docs/zen.webp" alt="Zen layout"><br><b>Zen</b>: snow, one thin clock and nothing else</td>
 </tr>
 </table>
 
-The seventh is **Zen**: light, with snow and a single thin clock.
+### Layouts after other desktops
+
+Eight more, after desktops that other people made.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/nightroad.webp" alt="Night road layout"><br><b>Night road</b>: a tiled taskbar with a maze for your desktops</td>
+<td width="50%"><img src="docs/halfbar.webp" alt="Half bar layout"><br><b>Half bar</b>: a short bar flowing out of the top edge, and a dock below</td>
+</tr>
+<tr>
+<td><img src="docs/picframe.webp" alt="Picture frame layout"><br><b>Picture frame</b>: a frame round the whole screen</td>
+<td><img src="docs/control.webp" alt="Control room layout"><br><b>Control room</b>: a globe, a working terminal and a keyboard that lights up</td>
+</tr>
+<tr>
+<td><img src="docs/embers.webp" alt="Orange grid layout"><br><b>Orange grid</b>: the control room in burning orange</td>
+<td><img src="docs/impulse.webp" alt="Impulse layout"><br><b>Impulse</b>: a bar that hugs the screen, with switches always open</td>
+</tr>
+<tr>
+<td><img src="docs/leafrail.webp" alt="Leaf rail layout"><br><b>Leaf rail</b>: everything on one side, with a cookie clock</td>
+<td><img src="docs/waffle.webp" alt="Waffle layout"><br><b>Waffle</b>: a familiar taskbar with a centred dock</td>
+</tr>
+</table>
+
+Night road, Half bar and Picture frame are after [Serpantinum](https://github.com/ilyamiro/serpantinum) by ilyamiro. Control room and Orange grid are after [eDEX-UI](https://github.com/GitSquared/edex-ui) by GitSquared. Impulse, Leaf rail and Waffle are after [dots-hyprland](https://github.com/end-4/dots-hyprland) by end-4. Only the look is shared. The code here was written from scratch.
+
+### More from Selmora Screens
+
+[Selmora Screens](https://supritborkar16.github.io/selmora-screens/) has more setups and hundreds of parts to try in your browser. Copy a setup code there and paste it in **Settings, Layouts**. You try it first, then keep it or put yours back. Parts that this version does not have yet are left out.
 
 ## Make it yours
 
@@ -51,6 +82,8 @@ The seventh is **Zen**: light, with snow and a single thin clock.
 </table>
 
 <img src="docs/lock.webp" alt="The lock screen" width="100%">
+
+Pick the **lock screen** you like in Settings. Any key opens it.
 
 ## Shortcuts
 
@@ -69,6 +102,18 @@ Every one of these except the number keys can be changed in Settings. While you 
 
 Brave and Spotify open in windows of their own. <kbd>Alt</kbd> + <kbd>Tab</kbd> moves between them, and the <kbd>Windows</kbd> key puts them away and shows the desktop.
 
+The single letters work on the desktop itself. These work everywhere, also inside Brave, Spotify and the terminal:
+
+| Key | Does | Key | Does |
+|---|---|---|---|
+| <kbd>Windows</kbd> + <kbd>S</kbd> | Search | <kbd>Windows</kbd> + <kbd>E</kbd> | Files |
+| <kbd>Windows</kbd> + <kbd>I</kbd> | Settings | <kbd>Windows</kbd> + <kbd>Enter</kbd> | New terminal |
+| <kbd>Windows</kbd> + <kbd>Tab</kbd> | See all desktops | <kbd>Windows</kbd> + <kbd>L</kbd> | Lock |
+| <kbd>Windows</kbd> + <kbd>D</kbd> | Show the desktop | <kbd>Windows</kbd> + <kbd>K</kbd> | Keyboard light |
+| <kbd>Alt</kbd> + <kbd>F4</kbd> | Close the window | <kbd>Windows</kbd> + <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Move Brave or Spotify to a side, full size, or away |
+
+The laptop's own keys for sound, screen brightness and keyboard light work too, if Linux knows them on that laptop. The keyboard light starts on, and stays how you left it.
+
 The terminal can change the desktop too:
 
 ```bash
@@ -85,16 +130,17 @@ kit fetch             # about this system
 | Desktop, layouts, widgets, lock screen | ✅ Works |
 | Pasting a setup from [Selmora Screens](https://supritborkar16.github.io/selmora-screens/), in Settings, Layouts | ✅ Works. You try it first, then keep it or put yours back |
 | Terminal, files, system numbers, shut down | ✅ Works |
-| Claude Code, with its login locked by your password | ✅ Works up to the sign-in page, not tested past it |
-| Brave and Spotify, with their logins locked by the same password | ✅ They open. Signing in is not tested yet |
+| Claude Code | ✅ Works up to the sign-in page, not tested past it |
+| Brave and Spotify | ✅ They open. Signing in is not tested yet |
 | Files and settings kept after a restart or rebuild | ✅ Works |
 | PC backup: made in Windows, opened in Selmora | ✅ Works with sample files, not tried on a real PC |
 | Songs from your Music folder | ✅ Works |
+| Keyboard light and laptop keys | ⏳ Tested on a pretend light, not on a real laptop yet |
 | Wi-Fi: on, off and joining a network | ⏳ Works with simulated networks, not tried on a PC with Wi-Fi |
 | Sound level and battery on the bar | ✅ In the virtual machine the battery is the one of the PC around it |
 | Weather | 🎨 Example only |
-| Putting it on a USB stick | ⏳ The tool is tested on files, not on a real stick yet |
-| Starting a real PC from a USB stick | ⏳ Not tried yet |
+| Putting it on a USB stick | ✅ Works. Tried on one real stick |
+| Starting a real PC from a USB stick | ✅ Started on one real laptop. Other PCs are not tried yet |
 
 ## Put it on a USB stick
 
@@ -202,12 +248,13 @@ flowchart TD
 | [`Backup/`](Backup) | The backup program for Windows |
 | [`OS/`](OS) | The system, and the scripts that build and run it |
 | [`OS sample/`](OS%20sample) | The desktop itself, which the build copies in |
-| [`docs/`](docs) | The pictures on this page |
+| [`logo/`](logo) | The logo, for dark and light backgrounds, and the mark alone |
+| [`docs/`](docs) | The pictures and the video on this page |
 
 Some names inside still say `usbkit`, from before the project was called Selmora.
 
 ---
 
 <div align="center">
-<sub>Screenshots show the desktop page in a browser with example data. The wallpapers in them are painted by this project's own code.</sub>
+<sub>The layout pictures come from Selmora Screens. The video and the other pictures show the real desktop and its terminal, opened in a browser, with sample files and example weather. The wallpapers belong to their artists and are not in this repository.</sub>
 </div>
