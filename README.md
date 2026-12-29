@@ -6,11 +6,11 @@
 
 It starts straight into the desktop, takes its colours from your wallpaper, and lets you change nearly everything you see. Find more desktops on [Selmora Screens](https://github.com/supritborkar16/selmora-screens).
 
-[![Watch the video](https://img.shields.io/badge/watch-the_video-f4b2ab?style=for-the-badge)](docs/demo.mp4)
+[![Watch the video](https://img.shields.io/badge/watch-the_video-f4b2ab?style=for-the-badge)](https://cdn.jsdelivr.net/gh/supritborkar16/selmora-os@main/docs/demo.mp4)
 ![Debian 13](https://img.shields.io/badge/built_on-Debian_13-2b5f75?style=for-the-badge)
 ![Status: early](https://img.shields.io/badge/status-early-f4c84e?style=for-the-badge)
 
-<a href="docs/demo.mp4"><img src="docs/demo.webp" alt="Video of Selmora OS: unlocking, searching, changing the wallpaper, using the terminal, moving a widget and switching layouts" width="100%"></a>
+<a href="https://cdn.jsdelivr.net/gh/supritborkar16/selmora-os@main/docs/demo.mp4"><img src="docs/demo.webp" alt="Video of Selmora OS: unlocking, searching, changing the wallpaper, using the terminal, moving a widget and switching layouts" width="100%"></a>
 
 [Layouts](#15-layouts-to-start-from) · [Make it yours](#make-it-yours) · [Shortcuts](#shortcuts) · [What works](#what-works-today) · [Build it](#build-it) · [How it works](#how-it-works)
 
