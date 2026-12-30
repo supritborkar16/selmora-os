@@ -42,4 +42,13 @@ await js(`sysKey('3')`); ok('go to desktop 3', (await js('cur')) === 2); await j
 const hits = async q => { await js(`B.classList.contains('launch')||toggle('launch');$('q').value=${JSON.stringify(q)};find()`); const r = await js(`JSON.stringify(hits.map(h=>h.n+' | '+h.d))`); return JSON.parse(r) };
 for (const [q, n] of [['wifi', 'Wi-Fi'], ['wi fi', 'Wi-Fi'], ['Wi-Fi', 'Wi-Fi'], ['network', 'Wi-Fi'], ['headphones', 'Bluetooth'], ['sound', 'Sound'], ['shortcuts', 'Shortcuts'], ['browser', 'Brave']]) { const h = await hits(q); ok(`search "${q}" finds ${n}`, h.slice(0, 4).some(x => x.startsWith(n + ' |'))); if (q === 'wifi') await shot('search') }
 ok('search still counts', (await hits('12-4*2'))[0].startsWith('4 |')); ok('nothing found: ask Claude', (await hits('zzqqx'))[0].startsWith('Ask Claude Code'));
+await js(`toggle('launch',false);openSet('panels')`); await sleep(900);
+ok('no name in the list of Settings runs out of its button', await js(`[...desks[cur].on.e.querySelectorAll('.rail button')].every(b=>b.scrollHeight<=b.clientHeight+1&&b.querySelector('span').getBoundingClientRect().height<=b.getBoundingClientRect().height)`));
+await js(`{const r=desks[cur].on.e.querySelector('.rail');r.scrollTop=9999}`); await shot('sidebar');
+await js(`D.has=true;{const b=clone(S.bars);for(const g of EDGES)b[g]=[[],[],[]];b.top=[['launch'],[],['battery','quick','clock']];set({bars:b})}`); await sleep(1500);
+const bats = () => js(`JSON.stringify([...document.querySelectorAll('.quick button')].map(b=>b.offsetWidth>0))`);
+await js(`{const o=live;live=()=>{};D.has=true;D.bat=100;D.chg=true}`); await sleep(1500);
+ok('one battery on the bar, not two', (await bats()) === '[true,true,false]' && await js(`document.querySelector('[data-b=battery]').offsetWidth>0`)); await shot('bar');
+await js(`document.querySelector('[data-b=battery]').click()`); await sleep(300); ok('it opens the quick panel', await js(`B.classList.contains('side')`)); await js(`toggle('side',false);{const b=clone(S.bars);b.top[2]=['quick','clock'];set({bars:b})}`); await sleep(1500);
+ok('without that one the group shows it', (await bats()) === '[true,true,true]');
 ok('no errors in the page: ' + errors.join(' | ').slice(0, 400), !errors.length); ws.close(); console.log(bad ? bad + ' BAD' : 'all good'); process.exit(bad ? 1 : 0);

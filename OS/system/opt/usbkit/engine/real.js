@@ -48,12 +48,13 @@ document.head.append(el(`<style>@font-face{font-family:"Segoe UI Black";src:loca
 BL.quick={n:'Wi-Fi, sound, battery',i:'wifi',mk(e){e.classList.add('quick');e.innerHTML='<button data-q="wifi"></button><button data-q="snd"></button><button data-act="panel"></button>';
   const[w,s,b]=e.children,put=(x,h,t)=>{if(x.h!==h){x.h=h;x.innerHTML=h}if(x.title!==t){x.title=t;x.setAttribute('aria-label',t)}};
   const f=()=>{put(w,netI(),noNet()||NET.nets.find(n=>n.on)?.n||(NET.wired?'Connected by cable':NET.on?'Wi-Fi is not connected':'Wi-Fi is off'));put(s,volI(),SND.mute?'Sound is off':`Sound ${SND.vol}%`)};
-  f();on('net',f);on('snd',f);every(e,()=>{b.hidden=D.has===false;b.style.display=b.hidden?'none':'';put(b,batI(),batT())});
+  f();on('net',f);on('snd',f);every(e,()=>{b.hidden=D.has===false||EDGES.some(g=>S.bars[g].flat().some(k=>k==='battery'||k==='meter'));b.style.display=b.hidden?'none':'';put(b,batI(),batT())});
   w.onclick=s.onclick=v=>{if(B.classList.contains('edit'))return;v.stopPropagation();pane(v.currentTarget,e.edge)}}};
-{const mk=BL.meter.mk;BL.meter.mk=e=>{mk(e);every(e,()=>e.style.display=D.has===false?'none':'')}}
+{const mk=BL.meter.mk;BL.meter.mk=e=>{e.dataset.act='panel';mk(e);every(e,()=>e.style.display=D.has===false?'none':'')}}
 {const mk=WG.battery.mk;WG.battery.mk=(e,o)=>{mk(e,o);const b=e.querySelector('.tile b,[data-x]');if(b)every(e,()=>{if(D.has===false)b.textContent='None'})}}
 BL.conn.mk=e=>{e.innerHTML=`<span class="lamp">${ic('wifi')}<b class="lbl"></b></span>`;const l=e.firstChild,f=()=>{const y=(NET.wired||NET.nets.some(n=>n.on))&&!noNet();l.classList.toggle('on',y);l.lastChild.textContent=y?'Online':'Offline'};f();on('net',f);e.dataset.act='panel'};
-BL.battery.mk=e=>{e.innerHTML='<span class="row" style="gap:0"></span><span></span>';every(e,()=>{e.style.display=D.has===false?'none':'';e.title=batT();e.firstChild.innerHTML=batI();e.lastChild.textContent=D.bat+'%'})};
+// With this one on the bar the group above leaves its battery out, so this one opens the quick panel instead.
+BL.battery.mk=e=>{e.dataset.act='panel';e.innerHTML='<span class="row" style="gap:0"></span><span></span>';every(e,()=>{e.style.display=D.has===false?'none':'';e.title=batT();e.firstChild.innerHTML=batI();e.lastChild.textContent=D.bat+'%'})};
 // The small window above an icon.
 function pane(b,edge){const k=b.dataset.q,was=popE?.k;closePop();if(was===k)return;const p=el('<div class="pop box qp"></div>');p.k=k;popE=p;p.onclick=e=>e.stopPropagation();B.append(p);owned(p,()=>PANE[k](p));
   const r=b.getBoundingClientRect(),w=p.offsetWidth,x=edge==='left'?r.right+16:edge==='right'?r.left-w-16:r.left+r.width/2-w/2;p.style.left=Math.max(8,Math.min(innerWidth-w-8,x))+'px';
