@@ -5,6 +5,7 @@
 P=$HOME/.private; [ -d "$P" ] || exit 1
 export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0} XDG_CONFIG_HOME=$P/config XDG_CACHE_HOME=$P/cache BROWSER=/usr/lib/usbkit/open
 [ -e /dev/dri/renderD128 ] || export LIBGL_ALWAYS_SOFTWARE=1
+unset LD_PRELOAD      # a link clicked in Spotify opens Brave from here, and Brave does need its files safe
 umask 077; mkdir -p "$XDG_CONFIG_HOME/spotify" "$XDG_CACHE_HOME"
 URL=
 case $1 in
@@ -17,15 +18,22 @@ case $1 in
   *) exit 1 ;;
 esac
 [ -z "$URL" ] && wlrctl toplevel focus "app_id:$ID" 2>/dev/null && exit 0
+# Spotify and the Claude app keep their sign-in in a keyring, and wait behind a question for a password when none is open.
+# This one has no password, like the other logins here. Both use the same one, so it is started once.
+keyring() {
+  mkdir -p "$P/data"
+  pgrep -u "$(id -u)" -f 'gnome-keyring-daemon --replace --unlock' >/dev/null || printf '\n' | XDG_DATA_HOME=$P/data setsid gnome-keyring-daemon --replace --unlock --components=secrets >/dev/null 2>&1
+}
 # choom: if memory runs out, these end before the desktop does.
 if [ $ID = spotify ]; then
   # Keep its saved songs small: the space on the stick is shared with your files.
   [ -e "$XDG_CONFIG_HOME/spotify/prefs" ] || echo 'storage.size=200' > "$XDG_CONFIG_HOME/spotify/prefs"
-  setsid -f choom -n 800 -- /usr/bin/spotify --ozone-platform=wayland ${URL:+"--uri=$URL"} >/dev/null 2>&1
+  keyring
+  # Spotify waits for the stick about 200 times while it starts, so on a slow one it gave up with "Something went wrong".
+  # eatmydata takes that waiting away. Its files still go to the stick, a little later.
+  setsid -f choom -n 800 -- eatmydata /usr/bin/spotify --ozone-platform=wayland ${URL:+"--uri=$URL"} >/dev/null 2>&1
 elif [ $ID = com.anthropic.Claude ]; then
-  # The app only remembers a sign-in when a keyring is open. This one has no password, like the other logins here.
-  export XDG_DATA_HOME=$P/data CLAUDE_CONFIG_DIR=$P/claude; mkdir -p "$XDG_DATA_HOME"
-  pgrep -x claude-desktop >/dev/null || printf '\n' | setsid gnome-keyring-daemon --replace --unlock --components=secrets >/dev/null 2>&1
+  keyring; export XDG_DATA_HOME=$P/data CLAUDE_CONFIG_DIR=$P/claude
   setsid -f choom -n 800 -- /usr/bin/claude-desktop --ozone-platform=wayland --password-store=gnome-libsecret ${URL:+"$URL"} >/dev/null 2>&1
 else
   # Brave's folder is kept in memory, see "keep". Right after a start it may still be on its way there.
