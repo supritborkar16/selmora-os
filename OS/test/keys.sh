@@ -4,6 +4,7 @@
 set -e
 tr -d '\r' < /src/OS/test/setups.sh | sed '/^cat > \/tmp\/go.sh/,$d' > /tmp/prep.sh; sh -e /tmp/prep.sh
 for f in /usr/lib/usbkit/* /src/OS/system/etc/xdg/labwc/rc.xml; do [ -f $f ] && tr -d '\r' < $f > /tmp/x && if [ "${f##*/}" = rc.xml ]; then cp /tmp/x /etc/xdg/labwc/rc.xml; else cat /tmp/x > $f; fi; done
+mkdir -p /etc/gtk-3.0; tr -d '\r' < /src/OS/system/etc/gtk-3.0/settings.ini > /etc/gtk-3.0/settings.ini
 sed -i 's#/usr/bin/brave-browser#/usr/bin/brave-browser --no-sandbox#' /usr/lib/usbkit/open
 chmod 700 /run/t; mkdir -p /tmp/site; echo '<title>Paper</title><body style="background:#cde"><textarea autofocus style="width:90%;height:300px;font-size:30px"></textarea><script>const t=document.querySelector("textarea");onfocus=()=>t.focus();t.oninput=()=>fetch("/said?"+encodeURIComponent(t.value))</script>' > /tmp/site/index.html
 sed -n '/^python3 -c "/,/^asyncio.run/p' /src/OS/test/setups.sh | tr -d '\r' > /tmp/fwd.sh

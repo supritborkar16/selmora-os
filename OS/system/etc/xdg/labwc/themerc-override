@@ -1,0 +1,10 @@
+# Title bars in the dark colours of the desktop, for programs that do not draw their own, such as Spotify.
+border.width: 1
+window.active.border.color: #39333e
+window.inactive.border.color: #28242c
+window.active.title.bg.color: #1d1a20
+window.inactive.title.bg.color: #1d1a20
+window.active.label.text.color: #f0eaf2
+window.inactive.label.text.color: #b0a6b4
+window.active.button.unpressed.image.color: #f0eaf2
+window.inactive.button.unpressed.image.color: #b0a6b4

@@ -41,7 +41,7 @@ RUN printf 'Acquire::Languages "none";\nAPT::Install-Recommends "false";\n' > /e
     initramfs-tools live-boot live-boot-initramfs-tools zstd linux-image-amd64 \
     chromium libgl1-mesa-dri libegl1 libgles2 fontconfig dmz-cursor-theme \
     network-manager wpasupplicant ca-certificates curl iproute2 tzdata \
-    fonts-noto-core fonts-noto-color-emoji fonts-cascadia-code \
+    fonts-noto-core fonts-noto-color-emoji fonts-cascadia-code fonts-wqy-microhei \
  && apt-get distclean
 # Real PCs need firmware for Wi-Fi and graphics. A virtual machine does not.
 ARG FIRMWARE=0
@@ -86,6 +86,7 @@ COPY OS/fonts/*.ttf /usr/share/fonts/truetype/usbkit/
 COPY OS/system/ /
 RUN chmod -x /etc/systemd/system/*.service /etc/systemd/system/*.mount /etc/fonts/local.conf /etc/chromium/policies/managed/* /etc/brave/policies/managed/* /etc/xdg/labwc/* /etc/udev/rules.d/* /etc/xdg/mimeapps.list /usr/share/applications/usbkit-spotify.desktop /etc/skel/.bashrc /opt/usbkit/engine/* \
  && chmod -x /etc/adjtime /etc/NetworkManager/conf.d/* /etc/modprobe.d/selmora.conf /etc/systemd/logind.conf.d/* /etc/sysctl.d/* /etc/systemd/zram-generator.conf /etc/default/earlyoom \
+ && chmod -x /etc/gtk-3.0/settings.ini /usr/share/glib-2.0/schemas/*.override && /usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas --strict /usr/share/glib-2.0/schemas \
  && chmod 755 /usr/lib/usbkit/* /usr/local/bin/* /etc/initramfs-tools/hooks/selmora /etc/initramfs-tools/scripts/*/selmora \
  && sed -i -E 's#^Exec=/usr/bin/brave-browser-stable( --incognito)?#Exec=/usr/lib/usbkit/open#' /usr/share/applications/*rave*.desktop \
  && sed -i 's#^Exec=claude-desktop#Exec=/usr/lib/usbkit/open claudeapp#' /usr/share/applications/com.anthropic.Claude.desktop && grep -q '^Exec=/usr/lib/usbkit/open claudeapp' /usr/share/applications/com.anthropic.Claude.desktop \
