@@ -83,8 +83,7 @@
     <keybind key="W-e"><action name="Execute" command="/usr/lib/usbkit/key files"/></keybind>
     <keybind key="W-i"><action name="Execute" command="/usr/lib/usbkit/key settings"/></keybind>
     <keybind key="W-Return"><action name="Execute" command="/usr/lib/usbkit/key term"/></keybind>
-    <!-- A picture of a part of the screen. Laptops with a screenshot key send the second or third one. -->
-    <keybind key="F11"><action name="Execute" command="/usr/lib/usbkit/shot"/></keybind>
+    <!-- A picture of a part of the screen. Laptops with a screenshot key send the second or third one. F11 belongs to the programs. -->
     <keybind key="W-S-s"><action name="Execute" command="/usr/lib/usbkit/shot"/></keybind>
     <keybind key="XF86SelectiveScreenshot"><action name="Execute" command="/usr/lib/usbkit/shot"/></keybind>
     <keybind key="Print"><action name="Execute" command="/usr/lib/usbkit/shot full"/></keybind>

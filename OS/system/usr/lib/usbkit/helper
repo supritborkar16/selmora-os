@@ -474,8 +474,8 @@ async def keys():
                 elif k in panel.WORDS: panel.key(k)
                 elif k in ('play', 'next', 'prev'):
                     for ws in list(pages): await asyncio.wait_for(ws.send_str('!' + k), 2)
-                elif k in ('launch', 'over', 'files', 'settings', 'term', 'lock', 'close', 'claude', 'walls', 'full', 'shot', '1', '2', '3', '4', '5', *panel.PAGE):
-                    if k not in ('close', 'full', 'shot', *panel.STAY): await hide()
+                elif k in ('launch', 'over', 'files', 'settings', 'term', 'lock', 'close', 'claude', 'walls', 'full', '1', '2', '3', '4', '5', *panel.PAGE):
+                    if k not in ('close', 'full', *panel.STAY): await hide()
                     for ws in list(pages): await asyncio.wait_for(ws.send_str('!' + k), 2)
             except (OSError, RuntimeError, ValueError, asyncio.TimeoutError) as e: print('Key', k, 'did not work:', e, flush=True)
 

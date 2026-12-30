@@ -75,6 +75,8 @@ await press('ctrl+v wait=500'); ok('Ctrl+V pastes', (await text()).split('copyte
 await press('ctrl+c wait=400'); ok('Ctrl+C with nothing marked stops', (await text()).includes('^C'));
 // The shell takes the key after Ctrl+V as it is, so Enter shows up as ^M.
 await press('text=cat space text=-v enter wait=300'); await sh('grim -g "0,0 20x20" /tmp/i.png; wl-copy -t image/png < /tmp/i.png'); await sleep(400); await press('ctrl+v wait=300 enter wait=300 ctrl+v wait=300 enter wait=400'); ok('Ctrl+V with a picture reaches the program', (await text()).includes('^M'), await text());
+await press('f11 wait=700'); ok('F11 starts no screenshot', !(await sh('pgrep -x slurp')));
+await press('win+shift+s wait=700'); ok('Windows+Shift+S does', !!(await sh('pgrep -x slurp'))); await press('esc');
 }else{
 await press('win+t wait=900');
 await sh('/usr/lib/usbkit/open http://localhost:8000/ >/dev/null 2>&1; sleep 1.5'); await till('Brave in front', inFront('brave'), 10);

@@ -5,7 +5,7 @@ The desktop page always lies behind the programs, so it cannot show these. The h
 It hears one JSON line at a time on stdin and answers on stdout. What you copied is only kept in memory here.
 """
 import ctypes, json, os, re, shutil, signal, socket, struct, subprocess, sys, threading, time, unicodedata, urllib.request
-import gi
+import cairo, gi
 gi.require_version('Gdk', '3.0'); gi.require_version('Gtk', '3.0'); gi.require_version('GtkLayerShell', '0.1')
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell as Layer, Pango
 
@@ -427,8 +427,11 @@ class Clips:
 
     def drop(self, c):
         """Also out of the system's own clipboard, so what you remove is really gone."""
+        self.forget(c); self.fill()
+
+    def forget(self, c):
         if self.L and self.L[0] is c: subprocess.run(['wl-copy', '--clear'])
-        self.L = [x for x in self.L if x is not c]; self.fill()
+        self.L = [x for x in self.L if x is not c]
 
     def wipe(self):
         if self.L and not self.L[0]['pin']: subprocess.run(['wl-copy', '--clear'])
@@ -676,6 +679,50 @@ class Notes:
         self.b.show_all()
 
 
+# ---------- Screenshots, see "shot". These never take the keyboard.
+class Shots:
+    hint = pop = timer = None
+
+    def window(self, kid, top):
+        paint(); w = Gtk.Window(); Layer.init_for_window(w); Layer.set_layer(w, Layer.Layer.OVERLAY); Layer.set_namespace(w, 'selmora-shot'); e = Layer.Edge.TOP if top else Layer.Edge.BOTTOM
+        Layer.set_anchor(w, e, True); Layer.set_margin(w, e, int(page['look'].get('T' if top else 'B', 0)) + 16); Layer.set_exclusive_zone(w, -1)   # clear of the bar
+        if not top: Layer.set_anchor(w, Layer.Edge.RIGHT, True); Layer.set_margin(w, Layer.Edge.RIGHT, 24)
+        w.set_visual(w.get_screen().get_rgba_visual() or w.get_screen().get_system_visual()); w.set_app_paintable(True); kid.get_style_context().add_class('note'); w.add(kid)
+        def whole(k):      # these windows are as wide as their text, so nothing may be cut to dots
+            if isinstance(k, Gtk.Label): k.set_ellipsize(Pango.EllipsizeMode.NONE)
+            elif isinstance(k, Gtk.Container): k.foreach(whole)
+        whole(kid)
+        return w
+
+    def show_hint(self):
+        self.hide(); self.hide_hint(); self.hint = w = self.window(label('Drag to pick a part. Click for the whole screen. Esc to cancel.'), True)
+        w.connect('realize', lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0)); w.show_all()   # clicks go through it
+
+    def hide_hint(self):
+        if self.hint: self.hint.destroy(); self.hint = None
+
+    def show(self):
+        self.hide_hint(); self.hide()
+        try: f = open(os.path.join(os.environ['XDG_RUNTIME_DIR'], 'last-shot')).read().strip()
+        except OSError: return
+        t = box(label('Screenshot saved'), label('In Pictures, Screenshots. Ready to paste.', 'dm'), gap=2); b = button('Delete', lambda: self.delete(f), 'on'); b.set_valign(Gtk.Align.CENTER); b.set_can_focus(False)
+        self.pop = self.window(box(t, b, side=True, gap=18), False); self.pop.show_all(); self.wait(6000)
+
+    def wait(self, ms): self.timer = GLib.timeout_add(ms, lambda: (setattr(self, 'timer', None), self.hide(), False)[2])
+
+    def hide(self):
+        if self.timer: GLib.source_remove(self.timer); self.timer = None
+        if self.pop: self.pop.destroy(); self.pop = None
+
+    def delete(self, f):
+        """The file, and also what was copied, unless you copied something else since."""
+        self.hide()
+        try: b = open(f, 'rb').read(); os.unlink(f); t = 'Screenshot deleted'
+        except OSError: b = None; t = 'The screenshot could not be deleted'
+        for c in [c for c in clips.L if c['b'] == b]: clips.drop(c) if stage.kind == 'clip' else clips.forget(c)
+        self.pop = self.window(label(t), False); self.pop.show_all(); self.wait(2000)
+
+
 # ---------- Windows+D and Windows+M
 away = []
 
@@ -690,7 +737,8 @@ def desk(only=False):
 
 WORDS = {'tab': lambda: tabs.open(), 'tabback': lambda: tabs.open(True), 'clip': lambda: clips.open(), 'emoji': lambda: emoji.open(), 'run': run_box, 'quick': quick,
          'notes': lambda: notes.open(), 'menu': quick_menu, 'cad': cad, 'project': project, 'desk': desk, 'mini': lambda: desk(True),
-         'snapleft': lambda: tiles.snap(False), 'snapright': lambda: tiles.snap(True)}
+         'snapleft': lambda: tiles.snap(False), 'snapright': lambda: tiles.snap(True),
+         'shot': lambda: shots.show(), 'shothint': lambda: shots.show_hint(), 'shothide': lambda: shots.hide_hint()}
 
 
 def hear(fd, _):
@@ -714,7 +762,7 @@ def hear(fd, _):
 buf = b''
 signal.signal(signal.SIGCHLD, signal.SIG_DFL); GLib.set_prgname('selmora')
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER); paint()
-tiles = Tiles(); edges = Edges(); windows = Windows(); stage = Stage(); tabs = Tabs(); clips = Clips(); emoji = Emoji(); notes = Notes()
+tiles = Tiles(); edges = Edges(); windows = Windows(); stage = Stage(); tabs = Tabs(); clips = Clips(); emoji = Emoji(); notes = Notes(); shots = Shots()
 GLib.timeout_add(300, windows.tell)
 Gdk.Display.get_default().connect('monitor-removed', screen_gone)
 GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, hear)

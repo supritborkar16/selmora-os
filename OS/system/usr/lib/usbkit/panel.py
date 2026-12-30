@@ -4,7 +4,7 @@ from pathlib import Path
 from aiohttp import web
 
 # These words from "key" open something in the overlay. PAGE ones are for the desktop; those in STAY leave the programs where they are.
-WORDS = {'tab', 'tabback', 'clip', 'emoji', 'run', 'quick', 'notes', 'menu', 'cad', 'project', 'desk', 'mini', 'snapleft', 'snapright'}
+WORDS = {'tab', 'tabback', 'clip', 'emoji', 'run', 'quick', 'notes', 'menu', 'cad', 'project', 'desk', 'mini', 'snapleft', 'snapright', 'shot', 'shothint', 'shothide'}
 STAY = {'left', 'right', 'up', 'down'}
 PAGE = {'taskman', 'deskprev', 'desknext', 'desknew', 'deskclose'} | STAY
 now = {'p': None, 'page': None, 'open': '%[]'}   # open: the programs' windows, for the bar

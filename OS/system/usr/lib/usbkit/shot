@@ -5,10 +5,14 @@ export WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
 D=$HOME/Pictures/Screenshots; mkdir -p "$D" || exit 1
 if [ "$1" != full ]; then
   pgrep -u "$(id -u)" -x slurp >/dev/null && exit 0      # the key was pressed twice
-  G=$(slurp -o -d -b 00000066 -c ffffffff -w 2) || exit 0
-  sleep .15                                              # the marking has to be gone first
+  /usr/lib/usbkit/key shothint
+  G=$(slurp -o -d -b 00000066 -c ffffffff -w 2); r=$?
+  /usr/lib/usbkit/key shothide
+  [ $r = 0 ] || exit 0
+  sleep .3                                               # the marking and the hint have to be gone first
 fi
 F="$D/$(date '+%Y-%m-%d %H.%M.%S').png"
 grim ${G:+-g "$G"} "$F" || { rm -f "$F"; exit 1; }
 wl-copy --type image/png < "$F"
+echo "$F" > "$XDG_RUNTIME_DIR/last-shot"                 # for the Delete button, see "overlay"
 /usr/lib/usbkit/key shot

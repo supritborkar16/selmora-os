@@ -30,6 +30,8 @@ Use look and act when the user wants you to see, test or operate the screen.
   to another desktop (keys "win+2"), and when you are done come back (keys "win+c" opens Claude Code).
 - Typed text goes to whatever has the keyboard, so click the right field first and check the picture.
 - Useful keys: win+space search, win+e files, win+i settings, win+t terminal, win+q close window, win+tab all desktops, win+1 to win+5.
+- Normal here, not a fault: the system is read-only and its part of the stick is always full (an update replaces all of it, and has
+  its own spare room behind it), nobody is an administrator, and only your files, logins, Wi-Fi and Bluetooth survive a restart.
 - Behind the scenes: journalctl -b, ~/.usbkit/network.txt, wlrctl toplevel list.
 - When asked to test Selmora: go through it like a new user would (search, every app, every settings page, Wi-Fi, sound, wallpapers,
   layouts, window handling, shortcuts), look after each step, and put back what you changed. Write what is broken, how to repeat it, what is
@@ -40,7 +42,7 @@ Use look and act when the user wants you to see, test or operate the screen.
 PLACE = {'type': 'integer', 'minimum': 0}
 TOOLS = [
     {'name': 'look', 'description': 'A picture of the whole screen. With area, a sharp picture of only that part, for small text; places are still '
-     'measured in the whole picture. With last, the newest screenshot the user took (F11).',
+     'measured in the whole picture. With last, the newest screenshot the user took (Windows+Shift+S).',
      'annotations': {'readOnlyHint': True},
      'inputSchema': {'type': 'object', 'properties': {
          'area': {'type': 'array', 'items': PLACE, 'minItems': 4, 'maxItems': 4, 'description': 'x, y, width, height'},
@@ -168,7 +170,7 @@ def picture(b): return {'type': 'image', 'data': base64.b64encode(b).decode(), '
 def look(a):
     if a.get('last'):
         all_ = sorted(SHOTS.glob('*.png'), key=lambda p: p.stat().st_mtime)
-        if not all_: return [{'type': 'text', 'text': 'The user has not taken a screenshot yet. F11 takes one.'}]
+        if not all_: return [{'type': 'text', 'text': 'The user has not taken a screenshot yet. Windows+Shift+S takes one.'}]
         return [{'type': 'text', 'text': str(all_[-1])}, picture(all_[-1].read_bytes())]
     w, h = size(); s = scale(w); out = []
     if a.get('area'):

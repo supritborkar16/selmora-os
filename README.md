@@ -113,7 +113,7 @@ The single letters work on the desktop itself. These work everywhere, also insid
 | <kbd>Windows</kbd> + <kbd>F</kbd> | Full size | <kbd>Windows</kbd> + <kbd>1</kbd> to <kbd>5</kbd> | Go to a desktop |
 | <kbd>Windows</kbd> + <kbd>Tab</kbd> | See all desktops | <kbd>Windows</kbd> + <kbd>D</kbd> | Show the desktop |
 | <kbd>Windows</kbd> + <kbd>L</kbd> | Lock | <kbd>Windows</kbd> + <kbd>K</kbd> | Keyboard light |
-| <kbd>F11</kbd>, or <kbd>Windows</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Screenshot of a part | <kbd>Print</kbd> | Screenshot of everything |
+| <kbd>Windows</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> | Screenshot of a part | <kbd>Print</kbd> | Screenshot of everything |
 | <kbd>Windows</kbd> + <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> | Window to a side, full size, or back | <kbd>Alt</kbd> + <kbd>F4</kbd> | Close the window |
 | <kbd>Windows</kbd> + <kbd>V</kbd> | What you copied | <kbd>Alt</kbd> + <kbd>Tab</kbd> | Switch windows |
 | <kbd>Windows</kbd> + <kbd>.</kbd> | Emoji | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Esc</kbd> | Task Manager |
@@ -180,6 +180,8 @@ kit fetch             # about this system
 After changing the code, shut Selmora down, plug the stick into Windows, and run `.\OS\write-stick.ps1 -Rebuild`. Choose the stick and type `UPDATE`. It replaces only the system. Your files, settings and logins stay.
 
 If it stops halfway, the stick does not start until you run the update again. Your files are still there.
+
+If the new system is too big for the room on an older stick, the update first copies your files to this PC, checks the copy, gives the stick a new layout and puts them back. This needs Docker Desktop. If the writing stops halfway, run it again and type `PUT BACK`. Afterwards, start Selmora once, then delete the `.keep` file in `OS\out\stick`: it holds your logins.
 
 ## Back up your PC
 

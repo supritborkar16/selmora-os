@@ -77,7 +77,7 @@ RUN apt-get update && apt-get install -y bluez libspa-0.2-bluetooth python3-dbus
 # Pictures of the screen: slurp marks a part, grim takes it, wl-clipboard makes it ready to paste.
 RUN apt-get update && apt-get install -y iputils-ping file grim slurp wl-clipboard && apt-get distclean
 # What opens above every program, such as Alt+Tab and the clipboard, see "overlay". wlr-randr and wl-mirror are for a second screen, wtype presses keys, eatmydata is for Spotify, see "open".
-RUN apt-get update && apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wlr-randr wl-mirror wtype eatmydata && apt-get distclean
+RUN apt-get update && apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 librsvg2-common wlr-randr wl-mirror wtype eatmydata && apt-get distclean
 # The Claude app. gnome-keyring is where it keeps its sign-in. Its Cowork part needs a virtual machine program, left out to save space.
 RUN --mount=from=claudeapp,source=/claude-desktop.deb,target=/tmp/claude-desktop.deb \
     echo 'CLAUDE_DESKTOP_ADD_REPO="false"' > /etc/default/claude-desktop \
