@@ -316,6 +316,9 @@ const WINKEYS=[['Space','Search'],['Q','Close the window'],['T or Enter','New te
 // These pages come first in Settings. shell.js makes the list, so this waits for it.
 addEventListener('load',()=>{const look={...PG},r=(...a)=>a.map(l=>({l,t:'sys'}));for(const k in look)delete PG[k];
   Object.assign(PG,{wifi:{n:'Wi-Fi',i:'wifi',top:'This computer',sys:1,rows:r('Wi-Fi'),draw(h){h.classList.add('sys');h.dataset.l='Wi-Fi';PANE.wifi(h)}},bt:{n:'Bluetooth',i:'bt',sys:1,rows:r('Bluetooth'),draw:drawBt},sound:{n:'Sound',i:'vol',sys:1,rows:r('Volume'),draw:drawSound},light:{n:'Screen and light',i:'sun',sys:1,rows:r('Screen brightness','Keyboard light','Night light'),draw:drawLight},about:{n:'About this PC',i:'info',sys:1,rows:r('This PC'),draw:drawAbout}},look);
+  // Other words people search for.
+  for(const[k,w]of Object.entries({wifi:'network internet wireless wlan connection hotspot',bt:'headphones earbuds pair wireless',sound:'audio speaker microphone mute loudness',light:'display dim backlight night battery',about:'system storage disk space memory processor version',wall:'background picture',colour:'color theme accent dark',text:'font size time name',lock:'password screensaver',panels:'launcher',keys:'keyboard hotkeys keybinds'}))PG[k].w=w;
+  for(const[k,w]of Object.entries({files:'folder explorer documents downloads',term:'shell console command',brave:'browser internet web',spotify:'music songs',taskman:'processes kill system monitor',settings:'preferences control options'}))if(APPS[k])APPS[k].w=w;
   PG.layouts.top='Look';lastP='wifi';
   const keys=PG.keys.draw;PG.keys.draw=h=>{keys(h);h.append(el(`<div><h3>With the Windows key, from anywhere</h3>${WINKEYS.map(([k,n])=>`<div class="opt"><div>${n}</div><span class="key">Windows + ${k}</span></div>`).join('')}</div>`))}});
 

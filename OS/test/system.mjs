@@ -38,4 +38,8 @@ await js(`openSet('keys')`); await sleep(500); await has('Windows keys are liste
 await js(`sysKey('close')`); await sleep(500); ok('close', await js(`!desks[cur].w.some(w=>w.id==='settings')`));
 await js(`sysKey('launch')`); ok('search opens', await js(`B.classList.contains('launch')`)); await js(`sysKey('launch')`);
 await js(`sysKey('3')`); ok('go to desktop 3', (await js('cur')) === 2); await js(`sysKey('1')`);
+// From the health report of 29 December 2026.
+const hits = async q => { await js(`B.classList.contains('launch')||toggle('launch');$('q').value=${JSON.stringify(q)};find()`); const r = await js(`JSON.stringify(hits.map(h=>h.n+' | '+h.d))`); return JSON.parse(r) };
+for (const [q, n] of [['wifi', 'Wi-Fi'], ['wi fi', 'Wi-Fi'], ['Wi-Fi', 'Wi-Fi'], ['network', 'Wi-Fi'], ['headphones', 'Bluetooth'], ['sound', 'Sound'], ['shortcuts', 'Shortcuts'], ['browser', 'Brave']]) { const h = await hits(q); ok(`search "${q}" finds ${n}`, h.slice(0, 4).some(x => x.startsWith(n + ' |'))); if (q === 'wifi') await shot('search') }
+ok('search still counts', (await hits('12-4*2'))[0].startsWith('4 |')); ok('nothing found: ask Claude', (await hits('zzqqx'))[0].startsWith('Ask Claude Code'));
 ok('no errors in the page: ' + errors.join(' | ').slice(0, 400), !errors.length); ws.close(); console.log(bad ? bad + ' BAD' : 'all good'); process.exit(bad ? 1 : 0);

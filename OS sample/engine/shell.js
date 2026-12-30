@@ -100,12 +100,13 @@ function overview(){const h=$('over');h.innerHTML='';desks.forEach((D,i)=>{const
 
 // ---------- Search
 let hits=[],hi=0;
-const plain=s=>s.toLowerCase();
-function pool(){return[{n:'Layouts',d:'Pick a theme for the desktop',i:'grid',go:()=>openSet('layouts')},...Object.keys(APPS).filter(k=>k!=='empty').map(k=>({n:APPS[k].n,d:APPS[k].info,i:APPS[k].i,go:()=>k==='walls'?openW('walls'):start(k)})),
+// "wifi", "wi fi" and "Wi-Fi" are the same word.
+const plain=s=>s.toLowerCase(),bare=s=>plain(s).replace(/[-\u2010-\u2015'’]/g,'');
+function pool(){return[{n:'Layouts',d:'Pick a theme for the desktop',i:'grid',go:()=>openSet('layouts')},...Object.keys(APPS).filter(k=>k!=='empty').map(k=>({n:APPS[k].n,d:APPS[k].info,w:APPS[k].w,i:APPS[k].i,go:()=>k==='walls'?openW('walls'):start(k)})),
   ...Object.entries({edit:['Edit the desktop','Move bars and widgets','pen'],shuffle:['Surprise me','A random new look','dice'],panel:['Quick panel','Sliders and switches','gear'],over:['All desktops','See everything open','win'],lock:['Lock','Show the lock screen','lock'],mode:['Light or dark','Switch the mode','moon'],undo:['Undo','Take back the last change','undo']}).map(([k,v])=>({n:v[0],d:v[1],i:v[2],go:()=>ACT[k][1]()})),
   ...Object.keys(LAYOUTS).map(k=>({n:LAYOUTS[k].n,d:'Layout',i:'bars',x:1,go:()=>use(k)})),...Object.keys(mine()).map(k=>({n:k,d:'Your layout',i:'bars',x:1,go:()=>use(k,true)})),
-  ...Object.entries(PG).flatMap(([p,g])=>(g.rows||[]).filter(r=>r.l&&r.t!=='head').map(r=>({n:r.l,d:'Settings, '+g.n,i:g.i,x:1,go:()=>openSet(p,r.l)}))),...WALLS.map(x=>({n:x.n,d:'Wallpaper',i:'img',x:1,go:()=>set({wall:x.id})}))]}
-function find(){const q=plain($('q').value.trim());hits=pool().filter(h=>q?plain(h.n+' '+h.d).includes(q):!h.x);if(q)hits.sort((a,b)=>plain(b.n).startsWith(q)-plain(a.n).startsWith(q));
+  ...Object.entries(PG).flatMap(([p,g])=>[...(p==='layouts'||(g.rows||[]).some(r=>r.l===g.n)?[]:[{n:g.n,d:'Settings',w:g.w,i:g.i,x:1,go:()=>openSet(p)}]),...(g.rows||[]).filter(r=>r.l&&r.t!=='head').map(r=>({n:r.l,d:'Settings, '+g.n,w:r.l===g.n?g.w:'',i:g.i,x:1,go:()=>openSet(p,r.l)}))]),...WALLS.map(x=>({n:x.n,d:'Wallpaper',i:'img',x:1,go:()=>set({wall:x.id})}))]}
+function find(){const q=plain($('q').value.trim());const t=bare(q),has=h=>{const s=bare(h.n+' '+h.d+' '+(h.w||''));return s.includes(t)||s.replace(/ /g,'').includes(t.replace(/ /g,''))&&t.includes(' ')||t.split(/\s+/).every(x=>s.includes(x))};hits=pool().filter(h=>q?has(h):!h.x);if(q)hits.sort((a,b)=>bare(b.n).startsWith(t)-bare(a.n).startsWith(t));
   if(/^=?[\d\s.+*/()%-]+$/.test(q)&&/\d\s*[-+*/%]\s*[\d(]/.test(q))try{const v=Function('"use strict";return('+q.replace(/^=/,'')+')')();if(Number.isFinite(v))hits.unshift({n:String(+v.toFixed(8)),d:'Press Enter to copy',i:'plus',go:()=>navigator.clipboard?.writeText(String(v)).then(()=>toast('Copied.'),()=>{})})}catch{}
   if(q&&!hits.length)hits.push({n:'Ask Claude Code',d:$('q').value,i:'spark',go:()=>ask($('q').value.trim())});hits=hits.slice(0,40);hi=0;rowsL()}
 function rowsL(){$('hits').innerHTML=hits.map((h,i)=>`<button class="li ${i===hi?'on':''}" tabindex="-1" data-i="${i}"><span class="app">${ic(h.i)}</span><span class="ell">${esc(h.n)}</span><span class="dm ell" style="max-width:45%">${esc(h.d)}</span></button>`).join('')}
