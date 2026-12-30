@@ -3,6 +3,7 @@
 
 Brave saves small things many times a minute. On a cheap stick each one takes about 0.2 seconds, and everything else waits.
 Written back: every 10 minutes, when Brave closes, and when the PC is switched off. Losing power loses 10 minutes at most.
+Your own things go first. What Brave can fetch again follows slowly, and never holds up switching off.
 
 A write to the stick is all or nothing. The new files are put beside the old ones first, then "done" is written, and only
 then do they take their places. A start that finds "done" finishes the job; without it the half-written files are thrown away.
@@ -16,11 +17,14 @@ STATE, LIVE, STAGE = RAM / 'state', RAM / 'brave', RAM / 'stage'   # "open" read
 SRC = HOME / '.private/config/BraveSoftware/Brave-Browser'
 NEXT = SRC.with_name('Brave-Browser.next')
 EVERY = int(os.environ.get('KEEP_EVERY', 600))
+DAY = int(os.environ.get('KEEP_DAY', 86400))
 MOST = 1 << 30
+PACKED = {'component_crx_cache', 'extensions_crx_cache'}   # the packed copies of what Brave has already unpacked
 # Made again by Brave when they are missing. Only at the top or in a profile: an add-on may use the same names.
 SKIP = {'Cache', 'Code Cache', 'GPUCache', 'GrShaderCache', 'GraphiteDawnCache', 'ShaderCache', 'DawnCache', 'DawnGraphiteCache',
-        'DawnWebGPUCache', 'Crash Reports', 'Crashpad', 'BrowserMetrics', 'DeferredBrowserMetrics'}
+        'DawnWebGPUCache', 'Crash Reports', 'Crashpad', 'BrowserMetrics', 'DeferredBrowserMetrics', *PACKED}
 C = ctypes.CDLL(None, use_errno=True)
+Z = ctypes.c_int64(0)
 
 
 def say(*a): print(*a, flush=True)
@@ -45,6 +49,38 @@ def copy(a, b, names):
     for n in names:
         (b / n).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(a / n, b / n)
+
+
+def urgent(yes):
+    """Not urgent: the stick serves everything else first. 251 is ioprio_set."""
+    C.syscall(251, 1, 0, 0 if yes else 3 << 13)
+
+
+def calm(a, b, names, end, stop):
+    """Copies to the stick in small pieces and rests after each one, so other programs get their turn. Once "end" is set, the
+    PC is being switched off: hurry, or with "stop" give up."""
+    room, used, t = 2 << 20, 0, time.monotonic()
+    urgent(not end or end.is_set())
+    try:
+        for n in names:
+            (b / n).parent.mkdir(parents=True, exist_ok=True)
+            with open(a / n, 'rb') as f, open(b / n, 'wb', 0) as g:
+                while True:
+                    d = f.read(256 << 10); g.write(d); used += len(d)
+                    if used >= room or not d:
+                        C.sync_file_range(g.fileno(), Z, Z, 2)   # starts writing, in our name
+                        used += 0 if d else 64 << 10             # a small file costs more than its size
+                    if used >= room:
+                        flush(b); took = time.monotonic() - t; used = 0
+                        room = min(8 << 20, room * 2) if took < .5 else max(1 << 20, room // 2) if took > 2 else room
+                        if end:
+                            if end.wait(min(took, 10)): urgent(True)
+                            if stop and end.is_set(): raise InterruptedError('Switching off')
+                        t = time.monotonic()
+                    if not d: break
+            shutil.copystat(a / n, b / n)
+        flush(b)
+    finally: urgent(True)
 
 
 def flush(p):
@@ -93,30 +129,61 @@ def send(pids, sig):
         except ProcessLookupError: pass
 
 
-def save():
-    shutil.rmtree(STAGE, ignore_errors=True); STAGE.mkdir()
-    pids = brave()
-    try:
-        # Brave stands still for a moment, so files that belong together are copied together.
-        send(pids, signal.SIGSTOP)
-        now = files(LIVE); old = files(SRC)
-        new = [n for n in now if old.get(n) != now[n]]; gone = [n for n in old if n not in now]
-        if 'Local State' in old and 'Local State' not in now: raise OSError('The folder in memory is not complete')
-        if pids: copy(LIVE, STAGE, new)   # closed: straight from its own folder, nothing changes there any more
-    finally: send(pids, signal.SIGCONT)
+def part(n):
+    """'' for what is yours: everything in a profile, and the files at the top. Else the folder Brave fills by itself, such as its
+    list of ads to block. Those are big, and Brave fetches them again when they are missing."""
+    top, _, rest = n.partition('/')
+    return top if rest and top not in ('Default', 'Guest Profile', 'System Profile') and not top.startswith('Profile ') else ''
+
+
+def take(which):
+    """Copies what changed to STAGE, in memory. Brave stands still for a moment, so files that belong together are copied together."""
+    for again in range(5):
+        shutil.rmtree(STAGE, ignore_errors=True); STAGE.mkdir()
+        old = {n: x for n, x in files(SRC).items() if part(n) == which}; pids = brave()   # the slow stick before Brave is held
+        try:
+            send(pids, signal.SIGSTOP)
+            now = files(LIVE)
+            if not which and 'Local State' in old and 'Local State' not in now: raise OSError('The folder in memory is not complete')
+            now = {n: x for n, x in now.items() if part(n) == which}
+            new = [n for n in now if old.get(n) != now[n]]; copy(LIVE, STAGE, new)
+        except FileNotFoundError:
+            if again == 4: raise
+            time.sleep(1); continue
+        finally: send(pids, signal.SIGCONT)
+        if pids or not brave(): break   # else Brave was opened meanwhile, and nothing held it still
+    return new, [n for n in old if n not in now], sum(now[n][0] for n in new)
+
+
+def save(which='', end=None):
+    new, gone, size = take(which)
     if new or gone:
         t = time.monotonic(); SRC.mkdir(parents=True, exist_ok=True)
         try:
             if NEXT.exists(): finish()
-            (NEXT / 'new').mkdir(parents=True); copy(STAGE if pids else LIVE, NEXT / 'new', new); flush(NEXT)
+            (NEXT / 'new').mkdir(parents=True); calm(STAGE, NEXT / 'new', new, end, bool(which))
             (NEXT / 'half').write_text(json.dumps(gone)); flush(NEXT)
             os.rename(NEXT / 'half', NEXT / 'done'); flush(NEXT)
         except OSError:
             if not (NEXT / 'done').exists(): shutil.rmtree(NEXT, ignore_errors=True)   # a full stick: give the space back
             raise
         finish()
-        say(f'Saved {len(new)} files, {sum(now[n][0] for n in new) >> 10} KB, removed {len(gone)}, in {time.monotonic() - t:.1f} s')
+        say(f'Saved {len(new)} files, {size >> 10} KB, removed {len(gone)}, in {time.monotonic() - t:.1f} s' + (f' ({which})' if which else ''))
     shutil.rmtree(STAGE, ignore_errors=True)
+
+
+def save_part(end):
+    """One of the folders Brave fills by itself, each at most once a day. False when there is nothing left to do."""
+    now, old, all = files(LIVE), files(SRC), {}
+    for i, L in enumerate((now, old)):
+        for n in L:
+            if p := part(n): all.setdefault(p, ({}, {}))[i][n] = L[n]
+    for p, (a, b) in sorted(all.items()):
+        # A file on the stick got its "ctime" when it was put there.
+        if a == b or b and abs(time.time() - max(os.lstat(SRC / n).st_ctime for n in b)) < DAY: continue
+        try: save(p, end); return True
+        except InterruptedError: return False
+    return False
 
 
 def decide(what):
@@ -151,12 +218,17 @@ def main():
     if (STATE.read_text().strip() if STATE.exists() else load()) != 'ram': return
     end = threading.Event(); signal.signal(signal.SIGTERM, lambda *_: end.set())
     send(brave(), signal.SIGCONT)   # in case that crash was in the middle of a copy
-    last, was = time.monotonic(), True
+    for x in PACKED: shutil.rmtree(SRC / x, ignore_errors=True)   # saved by older versions
+    last, was, more = time.monotonic(), True, False
     while not end.wait(3):
         on = running()
-        if on == was and not (on and time.monotonic() - last > EVERY): continue
+        if on == was and not (on and time.monotonic() - last > EVERY):
+            if more:
+                try: more = save_part(end)
+                except OSError as e: say('Not saved, trying again later:', e); more = False
+            continue
         if on and not was: last, was = time.monotonic(), True; continue
-        try: save(); was = on
+        try: save(end=end); was, more = on, True
         except OSError as e: say('Not saved, trying again later:', e); end.wait(30)
         last = time.monotonic()
     if p := brave():
