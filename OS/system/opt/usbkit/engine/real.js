@@ -8,11 +8,12 @@ const size=n=>{for(const u of['B','KB','MB','GB'])if(n<1000||u==='GB')return(n<1
 // It starts at once, so a slow PC is not taken for a broken one. 'up': the desktop is drawn. 'bad': an error, and 15 seconds later still nothing drawn.
 // It also carries the list of open windows, see the end of this file.
 let outside=null;   // what another program is playing, see media.js
+let PROGS=[];       // the windows of Brave, Spotify and other programs, see overlay
 let drawn=false,told,wire,before,sent='';const tell=t=>{told=t;if(wire?.readyState===1)wire.send(t)};
 // Keys with the Windows key, from anywhere: labwc hears them, the helper passes them on. An app that is already in front stays open.
 const sysKey=k=>{if(k==='shot')return toast('Screenshot saved in Pictures, Screenshots. You can also paste it.');if(MKEY[k])return MKEY[k]();if(!drawn||B.classList.contains('locked')||moreKey(k))return;if(k==='launch'||k==='over')return toggle(k);if(/^[1-5]$/.test(k))return go(k-1);if(k!=='close'&&k!=='full')for(const c of['launch','strip','over','side'])if(B.classList.contains(c))toggle(c,false);
   if(APPS[k]&&k!=='term'){if(desks[cur].on?.id!==k)start(k)}else ACT[k]?.[1]()};
-(function line(){const s=wire=new WebSocket(`ws://${location.host}/api/alive`);s.onopen=()=>{sent='';if(told)s.send(told)};s.onmessage=e=>{if(e.data==='?')s.send('.');else if(e.data[0]==='!')sysKey(e.data.slice(1));else if(e.data[0]==='~'){outside=JSON.parse(e.data.slice(1));emit('outside')}else before??=JSON.parse(e.data)};s.onclose=()=>setTimeout(line,1000)})();
+(function line(){const s=wire=new WebSocket(`ws://${location.host}/api/alive`);s.onopen=()=>{sent='';if(told)s.send(told)};s.onmessage=e=>{if(e.data==='?')s.send('.');else if(e.data[0]==='!')sysKey(e.data.slice(1));else if(e.data[0]==='%'){PROGS=JSON.parse(e.data.slice(1));emit('progs')}else if(e.data[0]==='~'){outside=JSON.parse(e.data.slice(1));emit('outside')}else before??=JSON.parse(e.data)};s.onclose=()=>setTimeout(line,1000)})();
 on('set',()=>{if(!drawn){drawn=true;tell('up')}});
 for(const k of['error','unhandledrejection'])addEventListener(k,()=>{if(!drawn)setTimeout(()=>drawn||tell('bad'),15000)});
 // Your own CSS can hide everything, on every start. Ctrl+Alt+0 always takes it away.
@@ -231,6 +232,22 @@ for(const[k,n,i,info,c]of[['brave','Brave','globe','Browse the web',[25,'#e2502b
   APPS[k]={n,i,info,float:true,make:(b,w)=>locked(b,w,()=>{b.innerHTML=`<p class="dm" style="height:100%;display:grid;place-content:center;text-align:center">Opening ${n}<br>The first time can take a minute on a slow stick.</p>`;API('program',{op:'open',n:k}).catch(e=>toast(e.message)).finally(()=>closeW(w))})}}
 // A desktop saved before these two existed gets them in its dock once.
 if(!store.get('programs')){const s=store.get('now');if(Array.isArray(s?.pins)){s.pins.push(...['brave','spotify'].filter(k=>!s.pins.includes(k)));store.set('now',s)}store.set('programs',1)}
+// Which programs are open, also when they are put away. The dock marks its own icons; the others get an icon beside it while they are open.
+const PROG=a=>({'brave-browser':'brave',spotify:'spotify','com.anthropic.claude':'claudeapp','claude-desktop':'claudeapp'})[a.toLowerCase()];
+const showProg=p=>API('program',{op:'show',id:p.id}).catch(x=>toast(x.message)),progT=p=>(p.n||p.app)+(p.min?' (put away, click to bring back)':'');
+document.head.append(el(`<style>.progs{display:flex;align-items:center;gap:.4rem}.left .progs,.right .progs{flex-direction:column}.progs button{position:relative;width:calc(var(--bar)*.62);height:calc(var(--bar)*.62);font-size:calc(var(--bar)*.3);display:grid;place-items:center}.progs button::after{content:'';position:absolute;bottom:-.2rem;left:calc(50% - .35rem);width:.7rem;height:.18rem;border-radius:1rem;background:var(--p)}
+.progs .put>*,.dock .run.put>*{box-shadow:inset 0 0 0 2px var(--p)}</style>`));
+{const mk=BL.dock.mk;BL.dock.mk=e=>{mk(e);const f=()=>{for(const b of e.querySelectorAll('[data-app]')){const k=b.dataset.app;if(!['brave','spotify','claudeapp'].includes(k))continue;const L=PROGS.filter(p=>PROG(p.app)===k),t=L[0]?.min?progT(L[0]):APPS[k].n;b.classList.toggle('run',!!L.length);b.classList.toggle('put',!!L.length&&L.every(p=>p.min));b.title=t;b.setAttribute('aria-label',t)}};
+  on('ws',f);on('progs',f);f();
+  e.addEventListener('click',v=>{const k=v.target.closest('[data-app]')?.dataset.app,p=k&&PROGS.find(p=>PROG(p.app)===k);if(!p||B.classList.contains('edit'))return;v.stopPropagation();closePop();showProg(p)})}}
+BL.open={n:'Open programs',i:'win',mk(e){e.innerHTML='<div class="progs"></div>';const d=e.firstChild;let was='';
+  const f=()=>{const dock=Object.values(S.bars).flat(2).includes('dock'),L=PROGS.filter(p=>!dock||!S.pins.includes(PROG(p.app))).sort((a,b)=>a.id-b.id),k=JSON.stringify(L);e.style.display=L.length||B.classList.contains('edit')?'':'none';if(k===was)return;was=k;
+    d.innerHTML=L.map(p=>`<button data-prog="${p.id}" class="${p.min?'put':''}" title="${esc(progT(p))}" aria-label="${esc(progT(p))}">${PROG(p.app)?appIcon(PROG(p.app)):ic('win')}</button>`).join('')};
+  f();on('progs',f);on('ws',f);e.onclick=v=>{const b=v.target.closest('[data-prog]');if(!b||B.classList.contains('edit'))return;v.stopPropagation();closePop();showProg({id:+b.dataset.prog})}}};
+// It goes beside the dock, or else beside the desktops. A desktop saved before this existed gets it once.
+{const add=b=>{const Z=Object.values(b).flat();if(Z.some(z=>z.includes('open')))return false;const z=Z.find(z=>z.includes('dock'))||Z.find(z=>z.includes('ws'))||Z.find(z=>z.length);if(!z)return false;z.splice((z.includes('dock')?z.indexOf('dock'):z.includes('ws')?z.indexOf('ws'):z.length-1)+1,0,'open');return true};
+  add(BASE.bars);for(const{s:{bars:b}}of Object.values(LAYOUTS))if(b)add(b);
+  if(!store.get('open')){const s=store.get('now');if(s?.bars&&add(s.bars))store.set('now',s);store.set('open',1)}}
 // Watching something in Brave is not being away. And the lock screen has to cover their windows too.
 setInterval(()=>{if(!document.hasFocus())act=Date.now()},4000);
 // Petals, rain and the like keep the processor busy, so they stand still while Brave or Spotify is in front.

@@ -7,7 +7,7 @@ from aiohttp import web
 WORDS = {'tab', 'tabback', 'clip', 'emoji', 'run', 'quick', 'notes', 'menu', 'cad', 'project', 'desk', 'mini', 'snapleft', 'snapright'}
 STAY = {'left', 'right', 'up', 'down'}
 PAGE = {'taskman', 'deskprev', 'desknext', 'desknew', 'deskclose'} | STAY
-now = {'p': None, 'page': None}
+now = {'p': None, 'page': None, 'open': '%[]'}   # open: the programs' windows, for the bar
 
 
 def tell(d):
@@ -34,6 +34,10 @@ async def watch(secret, pages, hide):
             async for x in p.stdout:
                 try:
                     d = json.loads(x)
+                    if 'open' in d:
+                        now['open'] = '%' + json.dumps(d['open'])
+                        for ws in list(pages): await asyncio.wait_for(ws.send_str(now['open']), 2)
+                        continue
                     if d.get('hide'): await hide()
                     for ws in list(pages): await asyncio.wait_for(ws.send_str('!' + d['page']), 2)
                 except (OSError, RuntimeError, ValueError, KeyError, asyncio.TimeoutError) as e: print('Overlay:', repr(e), flush=True)

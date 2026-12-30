@@ -37,7 +37,7 @@ def ask(path, body=None, then=None, bad=None):
 # ---------- The programs' windows, asked straight from labwc in the Wayland language. No library for this part is in Debian.
 class Windows:
     def __init__(self):
-        self.all, self.next, self.seat, self.man, self.buf, self.order, self.last = {}, 3, None, None, b'', [], None
+        self.all, self.next, self.seat, self.man, self.buf, self.order, self.last = {}, 3, None, None, b'', [], None; self.told = None
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); self.s.connect(os.path.join(os.environ['XDG_RUNTIME_DIR'], os.environ['WAYLAND_DISPLAY']))
         self.send(1, 1, struct.pack('I', 2))
         GLib.io_add_watch(self.s.fileno(), GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, self.read)
@@ -91,6 +91,12 @@ class Windows:
         """The window in use. While a panel has the keyboard labwc calls none of them active, so then it is the one before."""
         k = next((k for k, w in self.all.items() if 2 in w['st']), self.last)
         return k if k in self.all and 1 not in self.all[k]['st'] else next((k for k in self.all if self.is_desk(k)), None)
+
+    def tell(self):
+        """The desktop's bar shows which programs are open. Used last comes first."""
+        P = self.programs(); L = [{'id': k, 'app': self.all[k]['app'], 'n': self.all[k]['n'][:120], 'min': 1 in self.all[k]['st']} for k in [k for k in self.order if k in P] + [k for k in P if k not in self.order]]
+        if L != self.told: self.told = L; say(open=L)
+        return True
 
     def activate(self, k): self.send(k, 4, struct.pack('I', self.seat))
     def minimize(self, k, v=True): self.send(k, 2 if v else 3)
@@ -698,6 +704,7 @@ def hear(fd, _):
             page.update(d['page']); a = windows.active(); edges.fit()
             if page['locked'] and stage.kind: stage.close(back=False)
             if a is not None and windows.is_desk(a): windows.front(a)
+        elif 'show' in d: go_to(d['show'])
         elif d.get('key') in WORDS and not page['locked']:
             try: WORDS[d['key']]()
             except Exception as e: print('Panel', d['key'], 'did not work:', repr(e), file=sys.stderr, flush=True); stage.close()
@@ -708,6 +715,7 @@ buf = b''
 signal.signal(signal.SIGCHLD, signal.SIG_DFL); GLib.set_prgname('selmora')
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER); paint()
 tiles = Tiles(); edges = Edges(); windows = Windows(); stage = Stage(); tabs = Tabs(); clips = Clips(); emoji = Emoji(); notes = Notes()
+GLib.timeout_add(300, windows.tell)
 Gdk.Display.get_default().connect('monitor-removed', screen_gone)
 GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, hear)
 Gtk.main()

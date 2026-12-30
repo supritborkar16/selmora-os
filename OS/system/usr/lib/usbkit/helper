@@ -264,6 +264,8 @@ async def program(req):
     if d['op'] == 'hide':
         await hide()
         return web.json_response({})
+    if d['op'] == 'show':   # a window that is already open, see "open" in real.js
+        panel.tell(json.dumps({'show': int(d['id'])}).encode()); return web.json_response({})
     if d['n'] == 'signin': d['n'] = f'http://{system.CHECK}/nm'   # a Wi-Fi that wants a sign-in shows its own page here
     elif d['n'] not in PROGRAMS: raise ValueError('Unknown program.')
     if vstate() != 'open': raise ValueError('Open it on the desktop first.')
@@ -374,7 +376,7 @@ async def alive(req):
         w = windows
         if (RUN / 'safe').is_dir() and w != '[]':   # safe mode: one of the other windows may be what broke it
             w = json.loads(w); w['w'] = [x for x in w['w'] if x['id'] in ('term', 'claude')]; w = json.dumps(w)
-        await ws.send_str(w); await ws.send_str(media.current())
+        await ws.send_str(w); await ws.send_str(media.current()); await ws.send_str(panel.now['open'])
         async for m in ws:
             beat['t'] = time.monotonic()
             if m.type != WSMsgType.TEXT: continue
