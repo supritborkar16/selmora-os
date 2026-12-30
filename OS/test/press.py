@@ -18,7 +18,7 @@ while not done:
 for i, (f, v) in enumerate((('wl_seat', 1), ('zwp_virtual_keyboard_manager_v1', 1))): send(2, 0, struct.pack('I', G[f]) + st(f) + struct.pack('II', v, 4 + i))
 send(5, 0, struct.pack('II', 4, 6)); fd = os.memfd_create('k'); os.write(fd, km_s); send(6, 0, struct.pack('II', 1, len(km_s)), fd)
 K = dict(zip('1234567890', range(2, 12))) | dict(zip('qwertyuiop', range(16, 26))) | dict(zip('asdfghjkl', range(30, 39))) | dict(zip('zxcvbnm', range(44, 51))) | {
-    'esc': 1, 'minus': 12, 'equal': 13, 'back': 14, 'tab': 15, 'enter': 28, 'ctrl': 29, 'shift': 42, 'dot': 52, '.': 52, '/': 53, 'alt': 56, ' ': 57, 'space': 57, 'f2': 60, 'f4': 62, 'up': 103, 'left': 105, 'right': 106, 'down': 108, 'del': 111, 'win': 125, '-': 12}
+    'esc': 1, 'minus': 12, 'equal': 13, 'back': 14, 'tab': 15, 'enter': 28, 'ctrl': 29, 'shift': 42, 'dot': 52, '.': 52, '/': 53, 'alt': 56, ' ': 57, 'space': 57, 'f2': 60, 'f4': 62, 'f11': 87, 'up': 103, 'left': 105, 'right': 106, 'down': 108, 'del': 111, 'print': 99, 'win': 125, '-': 12}
 M = {'shift': 1, 'ctrl': 4, 'alt': 8, 'win': 64}; held = 0; t0 = time.monotonic()
 def key(k, on):
     global held

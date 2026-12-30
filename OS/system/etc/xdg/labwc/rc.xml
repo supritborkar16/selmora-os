@@ -15,6 +15,15 @@
     <windowRule identifier="spotify"><action name="ResizeTo" width="1280" height="700"/></windowRule>
     <windowRule identifier="com.anthropic.Claude"><action name="ResizeTo" width="1280" height="700"/></windowRule>
   </windowRules>
+  <regions>
+    <region name="all" x="0%" y="0%" width="100%" height="100%"/>
+    <region name="left" x="0%" y="0%" width="50%" height="100%"/>
+    <region name="right" x="50%" y="0%" width="50%" height="100%"/>
+    <region name="topleft" x="0%" y="0%" width="50%" height="50%"/>
+    <region name="topright" x="50%" y="0%" width="50%" height="50%"/>
+    <region name="bottomleft" x="0%" y="50%" width="50%" height="50%"/>
+    <region name="bottomright" x="50%" y="50%" width="50%" height="50%"/>
+  </regions>
   <keyboard>
     <!-- These open above every program, see "overlay". -->
     <keybind key="A-Tab"><action name="Execute" command="/usr/lib/usbkit/key tab"/></keybind>
@@ -34,6 +43,14 @@
     <keybind key="W-C-Right"><action name="Execute" command="/usr/lib/usbkit/key desknext"/></keybind>
     <keybind key="W-C-d"><action name="Execute" command="/usr/lib/usbkit/key desknew"/></keybind>
     <keybind key="W-C-F4"><action name="Execute" command="/usr/lib/usbkit/key deskclose"/></keybind>
+    <!-- "overlay" presses these to put programs side by side. No real keyboard has them. -->
+    <keybind key="F25"><action name="SnapToRegion" region="all"/></keybind>
+    <keybind key="F26"><action name="SnapToRegion" region="left"/></keybind>
+    <keybind key="F27"><action name="SnapToRegion" region="right"/></keybind>
+    <keybind key="F28"><action name="SnapToRegion" region="topleft"/></keybind>
+    <keybind key="F29"><action name="SnapToRegion" region="topright"/></keybind>
+    <keybind key="F30"><action name="SnapToRegion" region="bottomleft"/></keybind>
+    <keybind key="F31"><action name="SnapToRegion" region="bottomright"/></keybind>
     <!-- The magnifier. -->
     <keybind key="W-equal"><action name="ZoomIn"/></keybind>
     <keybind key="W-plus"><action name="ZoomIn"/></keybind>
@@ -101,10 +118,10 @@
       <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key down"/></then><else><action name="Iconify"/></else></action>
     </keybind>
     <keybind key="W-Left">
-      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key left"/></then><else><action name="SnapToEdge" direction="left"/></else></action>
+      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key left"/></then><else><action name="SnapToEdge" direction="left"/><action name="Execute" command="/usr/lib/usbkit/key snapleft"/></else></action>
     </keybind>
     <keybind key="W-Right">
-      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key right"/></then><else><action name="SnapToEdge" direction="right"/></else></action>
+      <action name="If"><query identifier="chrome-127.0.0.1*"/><then><action name="Execute" command="/usr/lib/usbkit/key right"/></then><else><action name="SnapToEdge" direction="right"/><action name="Execute" command="/usr/lib/usbkit/key snapright"/></else></action>
     </keybind>
     <!-- Light of the screen and of the keyboard. Windows key + K is for keyboards whose own light key does nothing here. -->
     <keybind key="XF86MonBrightnessUp"><action name="Execute" command="/usr/lib/usbkit/key screen+"/></keybind>

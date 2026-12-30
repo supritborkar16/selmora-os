@@ -3,7 +3,7 @@
 # It puts today's files in place the way the Dockerfile does.
 set -e
 cp -r "/src/OS sample/desktop.html" "/src/OS sample/engine" "/src/OS sample/walls" /opt/usbkit/
-cp /src/OS/system/opt/usbkit/engine/*.js /opt/usbkit/engine/; install -m755 /src/OS/system/usr/lib/usbkit/* /usr/lib/usbkit/
+cp /src/OS/system/opt/usbkit/engine/*.js /opt/usbkit/engine/; install -m755 /src/OS/system/usr/lib/usbkit/* /usr/lib/usbkit/; install -m755 /src/OS/system/usr/local/bin/* /usr/local/bin/
 tr -d '\r' < /src/OS/Dockerfile | sed -n '/^COPY \["OS sample\/walls/,/^FROM/{/^COPY\|^FROM\|^#/d;s/^RUN //;p}' > /tmp/build.sh; sh -e /tmp/build.sh
 printf '#!/bin/sh\necho "$@" >> /tmp/systemctl\n' > /usr/local/bin/systemctl; chmod +x /usr/local/bin/systemctl
 chmod -R a+rX /opt/usbkit; mkdir -p /run/t; chown kit /run/t

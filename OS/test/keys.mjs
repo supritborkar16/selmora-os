@@ -1,5 +1,5 @@
 // The Windows shortcuts, pressed as real keys. Start OS/test/keys.sh first, then: node OS/test/keys.mjs PORT CONTAINER 1 [folder for pictures]
-// Part 1 is the desktop, part 2 the programs above it. Each can have its own container, so both run at once.
+// Part 1 is the desktop, part 2 the programs above it, part 3 programs side by side and copying in the terminal. Each can have its own container, so both run at once.
 import { spawn, spawnSync } from 'node:child_process';
 const [port, box, part, dir] = process.argv.slice(2), sleep = ms => new Promise(r => setTimeout(r, ms));
 // One shell in the container for everything: starting a new one each time takes most of a second.
@@ -44,6 +44,37 @@ await sh(`printf 'echo pasted-here' | wl-copy`); await sleep(500); await press('
 
 await press('win+e wait=500'); await js(`list0=desks[cur].on.e.querySelector('[data-list] .li')||0,list0&&list0.click();1`); await sleep(400); await press('f2 wait=300'); ok('F2 renames', await js(`!!desks[cur].on.e.querySelector('form input')`)); await js(`desks[cur].on.e.querySelector('[data-k=back]').click()`);
 
+}else if(part==='3'){
+const see = async () => JSON.parse(await sh('python3 /src/OS/test/tile.py see')), open1 = (n, c, x = '') => sh(`(python3 /src/OS/test/tile.py win ${n} ${c} ${x} >/dev/null 2>&1 &)`), shut = n => sh(`pkill -f 'tile.py win ${n}'`);
+// Where each window should be: left, top, right, bottom in parts of the space below the bar. The colour starts below the title bar, about 30.
+const P = await js('({T:PAD.T,B:PAD.B,L:PAD.L,R:PAD.R,W:innerWidth,H:innerHeight})'), at = (n, want, s = 6) => till(n, async () => { const g = await see(); return Object.entries(want).every(([c, r]) => g[c] && r.every((v, i) => Math.abs(g[c][i] - (i === 1 ? 15 : 0) - (i % 2 ? P.T + v * (P.H - P.T - P.B) : P.L + v * (P.W - P.L - P.R))) < 20)) && !['red', 'green', 'blue', 'yellow'].some(c => g[c] && !want[c]) || g }, s);
+const L = [0, 0, .5, 1], R = [.5, 0, 1, 1], A = [0, 0, 1, 1], TR = [.5, 0, 1, .5], BR = [.5, .5, 1, 1];
+ok('there is a bar', P.T + P.B + P.L + P.R > 20, JSON.stringify(P));
+await open1('one', 'red'); await till('a program opens', async () => !!(await see()).red, 8); await sleep(1000); let g = await see(); ok('one program keeps its size', g.red && g.red[2] - g.red[0] < 520, JSON.stringify(g));
+await press('win+up wait=400'); await at('Windows+Up leaves the bar free', { red: A });
+const flip = async () => { await js(`{const b=S.bars;set({bars:{...b,top:b.bottom,bottom:b.top}})};1`); await sleep(900); Object.assign(P, await js('({T:PAD.T,B:PAD.B})')) }; await flip(); await at('also with the bar on the other edge', { red: A }); await flip();
+for (const k of ['terminal', 'leafrail', 'paper', 'blossom']) { await js(`use('${k}');1`); await sleep(900); Object.assign(P, await js('({T:PAD.T,B:PAD.B,L:PAD.L,R:PAD.R})')); await at('and after changing to the layout ' + k, { red: A }) } await press('win+up wait=400');
+await press('win+left wait=400'); await at('Windows+Left leaves the bar free', { red: L });
+await press('win+right wait=400'); await at('Windows+Right too', { red: R });
+await open1('two', 'lime'); await at('a second one takes the free half', { green: L, red: R }); ok('and has the keyboard', (await front()).startsWith('two'), await front());
+await press('win+right wait=400'); await at('Windows+Right swaps them', { red: L, green: R });
+await open1('three', 'blue'); await at('three', { red: L, green: TR, blue: BR });
+await open1('four', 'yellow'); await at('four', { red: [0, 0, .5, .5], green: TR, blue: [0, .5, .5, 1], yellow: BR });
+await shut('four'); await at('back to three', { red: L, green: TR, blue: BR });
+await press('win+down wait=400'); await sleep(800); g = await see(); ok('one put away: two share the screen', Object.keys(g).length === 2, JSON.stringify(g));
+await press('win+d wait=900'); await at('Windows+D: all away', {}); await press('win+d wait=900'); await sleep(1500); g = await see(); ok('and back', Object.keys(g).length === 2, JSON.stringify(g));
+await shut('two'); await shut('three'); await at('the last one has it all', { red: A });
+await open1('two', 'lime', 'dialog'); await at('two again', { red: L, green: R }); await sleep(1300); g = await see(); ok('a box of a program moves nothing', g.cyan && g.red[2] < P.W * .52, JSON.stringify(g)); await sleep(2500);
+await js(`set({tile:'float'});1`); await sleep(900); await open1('three', 'blue'); await sleep(1500); g = await see(); ok('"Float" in Settings: nothing is moved', g.blue && g.blue[2] - g.blue[0] < 520, JSON.stringify(g)); await js(`set({tile:'dwindle'});1`);
+for (const n of ['one', 'two', 'three']) await shut(n); await sleep(500);
+const text = () => js(`desks[cur].on.e.innerText`), mark = () => js(`(()=>{const r=[...desks[cur].on.e.querySelectorAll('.xterm-rows>div')].reverse().find(x=>x.innerText.trim()==='copytest123');if(!r)return 0;const b=r.getBoundingClientRect();return [b.x+30,b.y+b.height/2]})()`);
+await press('win+t wait=1500 text=echo space text=copytest123 enter wait=600'); const m = await mark(); ok('the terminal answers', !!m, await text());
+for (const n of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) ws.send(JSON.stringify({ id: ++id, method: 'Input.dispatchMouseEvent', params: { type, x: m[0], y: m[1], button: 'left', clickCount: n } })); await sleep(400);
+await sh('printf old | wl-copy'); await press('ctrl+c wait=500'); ok('Ctrl+C copies what is marked', await sh('wl-paste -n') === 'copytest123', await sh('wl-paste -n')); ok('and stops nothing', !(await text()).includes('^C'));
+await press('ctrl+v wait=500'); ok('Ctrl+V pastes', (await text()).split('copytest123').length === 4, await text());
+await press('ctrl+c wait=400'); ok('Ctrl+C with nothing marked stops', (await text()).includes('^C'));
+// The shell takes the key after Ctrl+V as it is, so Enter shows up as ^M.
+await press('text=cat space text=-v enter wait=300'); await sh('grim -g "0,0 20x20" /tmp/i.png; wl-copy -t image/png < /tmp/i.png'); await sleep(400); await press('ctrl+v wait=300 enter wait=300 ctrl+v wait=300 enter wait=400'); ok('Ctrl+V with a picture reaches the program', (await text()).includes('^M'), await text());
 }else{
 await press('win+t wait=900');
 await sh('/usr/lib/usbkit/open http://localhost:8000/ >/dev/null 2>&1; sleep 1.5'); await till('Brave in front', inFront('brave'), 10);

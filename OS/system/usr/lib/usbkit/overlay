@@ -66,7 +66,7 @@ class Windows:
         elif who == 2 and op == 0:
             name = struct.unpack_from('I', b)[0]; face = self.text(b[4:])
             if face == 'wl_seat' and not self.seat: self.seat = self.bind(name, face, 1)
-            if face == 'zwlr_foreign_toplevel_manager_v1': self.man = self.bind(name, face, 2)
+            if face == 'zwlr_foreign_toplevel_manager_v1': self.man = self.bind(name, face, min(3, struct.unpack_from('I', b, len(b) - 4)[0]))
         elif who == self.man and op == 0: self.all[struct.unpack('I', b)[0]] = {'n': '', 'app': '', 'st': set()}
         elif who in self.all:
             w = self.all[who]
@@ -75,7 +75,9 @@ class Windows:
             elif op == 4:
                 n = struct.unpack_from('I', b)[0] // 4; w['st'] = set(struct.unpack_from(f'{n}I', b, 4))
                 if 2 in w['st']: self.last = who; self.front(who)
-            elif op == 6: del self.all[who]; self.send(who, 7); self.order = [x for x in self.order if x != who]
+            elif op == 6: del self.all[who]; self.send(who, 7); self.order = [x for x in self.order if x != who]; tiles.gone(who)
+            elif op == 7: w['of'] = struct.unpack('I', b)[0]     # a box that belongs to another window, such as "Open file"
+            if op in (1, 4, 6): tiles.soon()
 
     def front(self, who):
         """Remembers what was used last. The desktop counts as the window that is open on it."""
@@ -221,6 +223,76 @@ class Stage(Gtk.Window):
         n = Gdk.keyval_name(e.keyval)
         if n == 'Escape': self.close(); return True
         return bool(self.keys and self.keys(n, e))
+
+
+# ---------- The place of the desktop's bars. The desktop lies at the back, so labwc would put programs over them.
+class Edges:
+    def __init__(self):
+        self.L, self.was = {}, {}
+        for k, a in {'T': (0, 1, 2), 'B': (0, 1, 3), 'L': (0, 2, 3), 'R': (1, 2, 3)}.items():
+            w = self.L[k] = Gtk.Window(); Layer.init_for_window(w); Layer.set_namespace(w, 'selmora-bar'); Layer.set_layer(w, Layer.Layer.BACKGROUND)
+            for e in a: Layer.set_anchor(w, (Layer.Edge.LEFT, Layer.Edge.RIGHT, Layer.Edge.TOP, Layer.Edge.BOTTOM)[e], True)
+            w.set_visual(w.get_screen().get_rgba_visual() or w.get_screen().get_system_visual()); w.set_app_paintable(True); w.set_size_request(1, 1)
+
+    def fit(self):
+        for k, w in self.L.items():
+            n = round(page['look'].get(k, 0))
+            if n == self.was.get(k, 0): continue
+            # Out of sight it is never drawn again, so labwc only hears a new size when it opens.
+            self.was[k] = n; w.hide(); Layer.set_exclusive_zone(w, n)
+            if n: w.show()
+
+
+# ---------- Programs side by side: a new one makes the others smaller, and they grow again when it goes.
+# labwc has no layouts, but it can put the window in use into a region. So each one is in use for a moment while its key is pressed.
+class Tiles:
+    REGION = {'all': 25, 'left': 26, 'right': 27, 'topleft': 28, 'topright': 29, 'bottomleft': 30, 'bottomright': 31}     # F25 and on, see rc.xml
+    LAYOUT = [[], ['all'], ['left', 'right'], ['left', 'topright', 'bottomright'], ['topleft', 'topright', 'bottomleft', 'bottomright']]
+
+    def __init__(self): self.order, self.at, self.right, self.timer, self.busy = [], {}, None, 0, False
+
+    def soon(self, ms=250):
+        if self.timer: GLib.source_remove(self.timer)
+        def go(): self.timer = 0; self.lay(); return False
+        self.timer = GLib.timeout_add(ms, go)
+
+    def gone(self, k):
+        """labwc gives the number of a closed window to the next one."""
+        self.order = [x for x in self.order if x != k]; self.at.pop(k, None)
+        if self.right == k: self.right = None
+
+    def snap(self, right):
+        """Windows + Left or Right: labwc has moved this one already, the others take the space that is left."""
+        k = windows.active()
+        if k not in self.order: return
+        self.order.remove(k); self.order.insert(len(self.order) if right else 0, k); self.right = k if right else None
+        self.at = {}; self.soon(60)
+
+    def lay(self):
+        ours = [k for k in windows.programs() if not windows.all[k].get('of') and windows.all[k]['n'].lower() != 'picture in picture']
+        self.order = [k for k in self.order if k in ours]
+        for k in ours:
+            if k not in self.order: self.order.insert(0 if self.order == [self.right] else len(self.order), k)
+        up = [k for k in self.order if 1 not in windows.all[k]['st']]
+        if self.busy or stage.kind: return self.soon()
+        if page['locked'] or page['look'].get('tile', 'float') in ('float', 'stack') or any(3 in windows.all[k]['st'] for k in up): return
+        # One program alone keeps the size it opened with, until it has shared the screen.
+        if not up or len(up) == 1 and up[0] not in self.at: return
+        # More than four would be too small to use. The ones after that lie on top.
+        want = dict(zip(up, self.LAYOUT[min(4, len(up))])); todo = [k for k in want if self.at.get(k) != want[k]]
+        self.at = {k: v for k, v in self.at.items() if k in self.order and k not in up} | want
+        if todo: self.busy = True; self.put(todo, want, windows.active())
+
+    def put(self, todo, want, back, tries=0):
+        """One window after the other. The one that was in use is in use again at the end."""
+        k = todo[0] if todo else back
+        if k in windows.all and 2 not in windows.all[k]['st'] and 1 not in windows.all[k]['st'] and tries < 30:
+            if not tries: windows.activate(k)
+            return later(10, self.put, todo, want, back, tries + 1)
+        if not todo: self.busy = False; return
+        def pressed(p, r): self.put(todo[1:], want, back)
+        if k not in windows.all or 2 not in windows.all[k]['st']: self.at.pop(k, None); return self.put(todo[1:], want, back)
+        Gio.Subprocess.new(['wtype', '-k', f'F{self.REGION[want[k]]}'], Gio.SubprocessFlags.STDERR_SILENCE).wait_async(None, pressed)
 
 
 # ---------- Alt+Tab
@@ -611,7 +683,8 @@ def desk(only=False):
 
 
 WORDS = {'tab': lambda: tabs.open(), 'tabback': lambda: tabs.open(True), 'clip': lambda: clips.open(), 'emoji': lambda: emoji.open(), 'run': run_box, 'quick': quick,
-         'notes': lambda: notes.open(), 'menu': quick_menu, 'cad': cad, 'project': project, 'desk': desk, 'mini': lambda: desk(True)}
+         'notes': lambda: notes.open(), 'menu': quick_menu, 'cad': cad, 'project': project, 'desk': desk, 'mini': lambda: desk(True),
+         'snapleft': lambda: tiles.snap(False), 'snapright': lambda: tiles.snap(True)}
 
 
 def hear(fd, _):
@@ -622,7 +695,7 @@ def hear(fd, _):
     for x in L:
         d = json.loads(x)
         if 'page' in d:
-            page.update(d['page']); a = windows.active()
+            page.update(d['page']); a = windows.active(); edges.fit()
             if page['locked'] and stage.kind: stage.close(back=False)
             if a is not None and windows.is_desk(a): windows.front(a)
         elif d.get('key') in WORDS and not page['locked']:
@@ -634,7 +707,7 @@ def hear(fd, _):
 buf = b''
 signal.signal(signal.SIGCHLD, signal.SIG_DFL); GLib.set_prgname('selmora')
 Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER); paint()
-windows = Windows(); stage = Stage(); tabs = Tabs(); clips = Clips(); emoji = Emoji(); notes = Notes()
+tiles = Tiles(); edges = Edges(); windows = Windows(); stage = Stage(); tabs = Tabs(); clips = Clips(); emoji = Emoji(); notes = Notes()
 Gdk.Display.get_default().connect('monitor-removed', screen_gone)
 GLib.io_add_watch(0, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, hear)
 Gtk.main()

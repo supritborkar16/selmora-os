@@ -6,7 +6,7 @@ const PANEL_ICONS=['folder','gear','cpu','term','play','lock','power','x','win',
 const keysNow=()=>JSON.stringify({wins:desks.flatMap((d,i)=>d.w.map(w=>({k:w.nr??='w'+ ++winNr,n:w.app.n,i:'app-'+w.id,c:(APPC[w.id]||[0,'#666'])[1],desk:i,term:w.id==='term'||w.id==='claude'}))),
   on:desks[cur].on?.nr??null,locked:B.classList.contains('locked'),
   ico:{...Object.fromEntries(PANEL_ICONS.map(k=>[k,IC[k]])),...Object.fromEntries(desks.flatMap(d=>d.w).map(w=>['app-'+w.id,IC[w.app.i]||IC.grid]))},
-  look:{...Object.fromEntries(['s1','s2','s3','tx','dm','p','op'].map(k=>[k,hex(pal[k])])),r:S.radius,font:S.font,...PAD}});
+  look:{...Object.fromEntries(['s1','s2','s3','tx','dm','p','op'].map(k=>[k,hex(pal[k])])),r:S.radius,font:S.font,tile:S.tile,...PAD}});
 const tellKeys=()=>{if(!drawn||!pal||wire.readyState!==1)return;const s=keysNow();if(s===toldKeys&&wire===toldOn)return;toldKeys=s;toldOn=wire;wire.send('@'+s)};
 on('ws',()=>setTimeout(tellKeys));setInterval(tellKeys,400);
 new MutationObserver(()=>tellKeys()).observe(B,{attributeFilter:['class']});
