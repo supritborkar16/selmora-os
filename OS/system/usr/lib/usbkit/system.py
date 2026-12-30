@@ -89,11 +89,23 @@ async def watch_net():
 
 
 # ---------- Bluetooth, through BlueZ
-class Refuse(Exception): pass
+# What to do on the device, for each kind that BlueZ knows.
+QUIET = ('audio-', 'input-mouse', 'input-gaming')   # these have no screen and no keys, so they cannot be asked for a number
+SOUND = ('0000110b', '0000111e', '00001108')        # what they offer, for those that do not say what kind they are
+def tip(kind):
+    if kind.startswith('audio-'): return 'Earbuds: put both in the case, open the lid and hold the button until the light flashes. Headphones or a speaker: hold the Bluetooth or power button until the light flashes. If they join your phone instead, switch off Bluetooth on the phone.'
+    if kind.startswith('input-'): return 'Hold its Bluetooth or Connect button until the light flashes.'
+    if kind in ('phone', 'computer'): return 'Open the Bluetooth settings on it, keep them open, and say yes to the question it shows.'
+    return 'Put it in pairing mode. On most devices you hold a button until a light flashes.'
+
+
+def adapter():
+    """Is there Bluetooth in this PC? The kernel knows, also while BlueZ is too busy to answer."""
+    return any(Path('/sys/class/bluetooth').glob('hci*'))
 
 
 class Blue:
-    def __init__(self): self.bus = None; self.objs = {}; self.ask = None; self.reply = None; self.seen = 0; self.busy = ''; self.lock = asyncio.Lock()
+    def __init__(self): self.bus = None; self.objs = {}; self.ask = None; self.reply = None; self.seen = 0; self.busy = ''; self.lock = asyncio.Lock(); self.known = self.at = None; self.there = -99; self.late = 0
 
     async def call(self, path, face, member, sig='', body=(), wait=20):
         from dbus_fast import Message, MessageType
@@ -111,12 +123,18 @@ class Blue:
             self.bus.add_message_handler(self.agent); self.known = None
 
     async def look(self):
-        """Everything BlueZ knows now. Empty when this PC has no Bluetooth."""
-        if not Path('/sys/class/bluetooth').is_dir(): return None
+        """Everything BlueZ knows now. None when there is no Bluetooth, or no answer yet: then "late" says since when."""
+        now = time.monotonic()
+        if adapter(): self.there = now
+        elif now - self.there > 20: self.objs = {}; self.at = None; self.late = 0; return None   # it is away for a moment when it starts again
         try:
             await self.start()
             objs = (await self.call('/', 'org.freedesktop.DBus.ObjectManager', 'GetManagedObjects', wait=5))[0]
-        except (OSError, ValueError, ImportError): return None
+            if not any('org.bluez.Adapter1' in x for x in objs.values()): raise ValueError('BlueZ has no adapter yet.')
+        except (OSError, ValueError, EOFError) as e:   # busy with pairing, or starting: what was known stays
+            if not self.late: self.late = now; print('Bluetooth is busy:', repr(e), flush=True)
+            return self.at
+        self.late = 0
         self.objs = {p: {f: {k: v.value for k, v in d.items()} for f, d in x.items()} for p, x in objs.items()}
         if self.known != self.bus.unique_name:   # say who answers questions while pairing
             try:
@@ -124,7 +142,7 @@ class Blue:
                 await self.call('/org/bluez', 'org.bluez.AgentManager1', 'RequestDefaultAgent', 'o', ['/selmora/agent'])
             except ValueError as e: print('Bluetooth agent:', e, flush=True)
             self.known = self.bus.unique_name
-        return next((p for p in sorted(self.objs) if 'org.bluez.Adapter1' in self.objs[p]), None)
+        self.at = next(p for p in sorted(self.objs) if 'org.bluez.Adapter1' in self.objs[p]); return self.at
 
     def agent(self, m):
         """Questions from a device that is being paired. Only a device you clicked may ask."""
@@ -141,11 +159,17 @@ class Blue:
             if k == 'AuthorizeService' and self.objs.get(b[0], {}).get('org.bluez.Device1', {}).get('Paired'): return Message.new_method_return(m)
             return no
         if k == 'AuthorizeService': return Message.new_method_return(m)
+        # You clicked Pair, and earbuds have nothing to show. Asking you would only take longer than they wait.
+        if k in ('RequestConfirmation', 'RequestAuthorization') and self.quiet(b[0]): return Message.new_method_return(m)
         if k in ('DisplayPasskey', 'DisplayPinCode'):
             self.ask = {'show': f'{b[1]:06d}' if isinstance(b[1], int) else b[1]}; return Message.new_method_return(m)
         if k in ('RequestConfirmation', 'RequestAuthorization', 'RequestPinCode', 'RequestPasskey'):
             asyncio.get_running_loop().create_task(self.question(m)); return True
         return no
+
+    def quiet(self, p):
+        d = self.objs.get(p, {}).get('org.bluez.Device1', {}); kind = d.get('Icon', '')
+        return kind.startswith(QUIET) or not kind and any(u.lower().startswith(SOUND) for u in d.get('UUIDs', []))
 
     async def question(self, m):
         from dbus_fast import Message
@@ -166,9 +190,10 @@ class Blue:
 
     async def show(self, scan=False):
         a = await self.look()
-        if not a: return {'has': False, 'on': False, 'list': [], 'ask': None, 'busy': ''}
+        wait = round(time.monotonic() - self.late, 1) if self.late else 0
+        if not a: return {'has': bool(self.late), 'on': False, 'list': [], 'ask': None, 'busy': '', 'wait': wait}
         A = self.objs[a]['org.bluez.Adapter1']
-        if scan and A['Powered']:
+        if scan and A['Powered'] and not self.late:
             self.seen = time.monotonic()
             if not A['Discovering'] and not self.busy:
                 try: await self.call(a, 'org.bluez.Adapter1', 'StartDiscovery'); asyncio.get_running_loop().create_task(self.stop(a))
@@ -181,9 +206,9 @@ class Blue:
             if not d.get('Name') and not d['Paired']: continue
             if not d['Paired'] and not d['Connected'] and 'RSSI' not in d and p != self.busy: continue
             out.append({'id': p, 'n': d.get('Alias') or d['Address'], 'kind': d.get('Icon', ''), 'paired': d['Paired'], 'on': d['Connected'],
-                        'bat': x.get('org.bluez.Battery1', {}).get('Percentage'), 'sig': d.get('RSSI', -200)})
+                        'bat': x.get('org.bluez.Battery1', {}).get('Percentage')})
         out.sort(key=lambda d: (not d['on'], not d['paired'], d['n'].lower()))
-        return {'has': True, 'on': A['Powered'], 'list': out[:40], 'ask': self.ask, 'busy': self.busy}
+        return {'has': True, 'on': A['Powered'], 'list': out[:40], 'ask': self.ask, 'busy': self.busy, 'wait': wait}
 
     async def stop(self, a):
         """Looking for devices costs power and disturbs music, so it ends when nobody looks at the list."""
@@ -193,7 +218,12 @@ class Blue:
 
     async def do(self, d):
         a = await self.look()
-        if not a: raise ValueError('Selmora found no Bluetooth in this PC.')
+        if not a: raise ValueError('Bluetooth is busy. Try again in a moment.' if self.late else 'Selmora found no Bluetooth in this PC.')
+        if 'search' in d:   # from the start, so a device that only just began to call is heard sooner
+            if not self.busy:
+                try: await self.call(a, 'org.bluez.Adapter1', 'StopDiscovery')
+                except ValueError: pass
+            return
         if 'on' in d:
             if d['on']:
                 try:   # it can be switched off one level lower, like in flight mode
@@ -216,7 +246,7 @@ class Blue:
                 try: await self.call(p, 'org.bluez.Device1', 'Pair', wait=75)
                 except ValueError as e:
                     print('Bluetooth pairing:', e, flush=True)
-                    raise ValueError('It did not pair. Put the device in pairing mode, close to the PC, and try again.')
+                    raise ValueError(f"{D.get('Alias') or 'It'} did not pair. {tip(D.get('Icon', '') or ('audio-' if self.quiet(p) else ''))} Then press Pair again.")
                 await self.put(p, 'org.bluez.Device1', 'Trusted', 'b', True)   # so it comes back by itself
             try: await self.call(p, 'org.bluez.Device1', 'Connect', wait=40)
             except ValueError as e:

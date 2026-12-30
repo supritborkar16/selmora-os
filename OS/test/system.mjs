@@ -28,6 +28,7 @@ for (const [s, t] of [['none', 'there is no internet'], ['names', 'websites are 
 await js(`F.wifi.net='full';net(API('wifi'))`);
 await js(`openSet('bt')`); await sleep(2600); await has('Bluetooth list', 'Headphones', '70%', 'Keyboard <b>K</b>', 'Nearby'); await shot('bluetooth');
 await js(`${P}.querySelector('[data-do=join]').click()`); await sleep(300); ok('Pair is sent', await js(`SENT.some(x=>x[0]==='bt'&&x[1].do==='join'&&x[1].id==='/b')`));
+await has('how to pair earbuds, and search again', 'Search again', 'put them in the case'); await js(`F.bt.busy='/b'`); await sleep(2800); ok('a turning ring while pairing', await js(`!!${P}.querySelector('.spin')&&${P}.textContent.includes('Pairing...')`)); await js(`F.bt.busy='';F.bt.wait=9`); await sleep(2800); await has('busy keeps the list', 'busy, one moment', 'Headphones'); await js(`F.bt.wait=0`);
 await js(`F.bt.ask={same:'012345'}`); await sleep(2800); await has('asks to compare the number', '012345'); await shot('bluetooth-ask'); await js(`${P}.querySelector('[data-yes]').click()`); ok('the answer is sent', await js(`SENT.some(x=>x[1].answer===true)`));
 await js(`openSet('sound')`); await sleep(1500); await has('Sound devices', 'HDMI', 'In use', 'Built-in microphone'); await shot('sound');
 await js(`openSet('light')`); await sleep(600); await has('Light', 'Screen brightness', '60%', 'Keyboard light'); await js(`{const r=${P}.querySelector('[data-x=screen]');r.value=30;r.oninput()}`); await sleep(200); ok('brightness is sent', await js(`SENT.some(x=>x[1].screen===30)`)); await shot('light');
