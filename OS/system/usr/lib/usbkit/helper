@@ -177,6 +177,16 @@ def battery():
     return told
 
 
+def claudes():
+    """The shells that have Claude Code in front, also when it was typed in a normal terminal."""
+    out = []
+    for n, s in SHELLS.items():
+        try:
+            if read(f'/proc/{os.tcgetpgrp(s.me)}/cmdline', '').split('\0')[0].rsplit('/', 1)[-1] == 'claude': out.append(n)
+        except (OSError, TypeError): pass   # it just ended
+    return out
+
+
 async def stats(req):
     c = [int(x) for x in read('/proc/stat').split('\n')[0].split()[1:9]]
     tot, idle = sum(c), c[3] + c[4]
@@ -186,7 +196,7 @@ async def stats(req):
     tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
     bat = battery()
     return web.json_response({
-        'up': float(read('/proc/uptime').split()[0]), 'lamp': lit(), 'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
+        'up': float(read('/proc/uptime').split()[0]), 'lamp': lit(), 'claude': claudes(), 'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
         'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
         'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
         'bat': bat[0] if bat else None, 'plug': bat[1] if bat else True})

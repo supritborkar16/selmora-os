@@ -51,4 +51,10 @@ await js(`{const o=live;live=()=>{};D.has=true;D.bat=100;D.chg=true}`); await sl
 ok('one battery on the bar, not two', (await bats()) === '[true,true,false]' && await js(`document.querySelector('[data-b=battery]').offsetWidth>0`)); await shot('bar');
 await js(`document.querySelector('[data-b=battery]').click()`); await sleep(300); ok('it opens the quick panel', await js(`B.classList.contains('side')`)); await js(`toggle('side',false);{const b=clone(S.bars);b.top[2]=['quick','clock'];set({bars:b})}`); await sleep(1500);
 ok('without that one the group shows it', (await bats()) === '[true,true,true]');
+await js(`go(0);openW('term');window.T1=desks[0].on`); await sleep(2500); ok('no Claude Code yet', (await js(`API('stats').then(s=>s.claude.length)`)) === 0);
+// Something that calls itself claude, started by hand in a terminal.
+await js(`{const s=new WebSocket('ws://'+location.host+'/api/term?id='+T1.sid);s.onopen=()=>s.send(new TextEncoder().encode('bash -c "exec -a claude sleep 60"\\n'))}`); await sleep(2000);
+await js(`API('stats').then(s=>D.claude=s.claude)`); await js(`go(1);sysKey('claude')`); await sleep(500);
+ok('Windows + C goes to the Claude Code in a terminal', await js(`cur===0&&desks[0].on===T1&&!desks.some(d=>d.w.some(w=>w.id==='claude'))`));
+await js(`D.claude=[];go(1);sysKey('claude')`); await sleep(500); ok('and opens one when there is none', await js(`cur===1&&desks[1].on?.id==='claude'`));
 ok('no errors in the page: ' + errors.join(' | ').slice(0, 400), !errors.length); ws.close(); console.log(bad ? bad + ' BAD' : 'all good'); process.exit(bad ? 1 : 0);

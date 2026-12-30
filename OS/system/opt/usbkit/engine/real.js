@@ -22,7 +22,7 @@ setTimeout(()=>API('stats').then(s=>s.safe&&toast('Selmora had trouble starting,
 // ---------- System numbers
 D.free=D.size=0;D.h.fill(0);D.m.fill(0);
 let asking=false;
-live=()=>{if(asking)return;asking=true;API('stats').then(s=>{if(Q.lamp!==s.lamp){Q.lamp=s.lamp;emit('q')}Object.assign(D,{t0:Date.now()-s.up*1000,cpu:s.cpu,mem:s.mem,tmp:s.tmp,bat:s.bat??100,has:s.bat!=null,chg:s.plug,free:s.free,size:s.size,disk:s.size?100-s.free/s.size*100:0});D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift()},()=>{}).finally(()=>asking=false)};
+live=()=>{if(asking)return;asking=true;API('stats').then(s=>{if(Q.lamp!==s.lamp){Q.lamp=s.lamp;emit('q')}Object.assign(D,{claude:s.claude,t0:Date.now()-s.up*1000,cpu:s.cpu,mem:s.mem,tmp:s.tmp,bat:s.bat??100,has:s.bat!=null,chg:s.plug,free:s.free,size:s.size,disk:s.size?100-s.free/s.size*100:0});D.h.push(D.cpu);D.h.shift();D.m.push(D.mem);D.m.shift()},()=>{}).finally(()=>asking=false)};
 WG.storage.mk=(e,o)=>{
   if(o.v==='bar'){e.innerHTML='<div class="in" style="justify-content:center;gap:.5rem"><div class="row sb"><b>Your space</b><span class="dm"></span></div><div class="track"><i></i></div></div>';every(e,()=>{e.querySelector('span').textContent=`${size(D.size-D.free)} of ${size(D.size)}`;e.querySelector('i').style.transform=`scaleX(${D.disk/100})`})}
   else{e.innerHTML=pill('disk','x','free for your files');every(e,()=>e.querySelector('[data-x]').textContent=size(D.free))}};
@@ -181,9 +181,15 @@ function shell(b,w,ask=''){
   t.attachCustomKeyEventHandler(e=>{
     if(e.ctrlKey&&e.code==='Space')return false;                                    // search, as everywhere
     if(e.ctrlKey&&e.shiftKey&&e.code==='KeyC'){if(e.type==='keydown'&&t.hasSelection())navigator.clipboard.writeText(t.getSelection()).catch(()=>{});e.preventDefault();return false}
-    if(e.ctrlKey&&e.shiftKey&&e.code==='KeyV')return false;                         // the browser pastes
+    // Without Shift, as in other programs. With nothing marked, Ctrl+C still stops what is running.
+    if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.code==='KeyC'&&t.hasSelection()){if(e.type==='keydown'){navigator.clipboard.writeText(t.getSelection()).catch(()=>{});t.clearSelection()}e.preventDefault();return false}
+    if(e.ctrlKey&&!e.altKey&&e.code==='KeyV')return false;                          // the browser pastes
+    // A word at a time, as in Windows: back is Ctrl+W for the shell, forward is Alt+D.
+    if(e.ctrlKey&&!e.altKey&&(e.key==='Backspace'||e.key==='Delete')){if(e.type==='keydown'&&live1)send(enc.encode(e.key==='Delete'?'\x1bd':'\x17'));e.preventDefault();return false}
     return true});
   box.addEventListener('keydown',e=>{if(!(e.ctrlKey&&e.code==='Space'))e.stopPropagation()});  // keys typed here are not desktop shortcuts
+  // Claude Code fetches a picture itself when it hears Ctrl+V, so that goes through when there is no text to paste.
+  box.addEventListener('paste',e=>{const d=e.clipboardData;if(d&&!d.getData('text/plain')&&[...d.items].some(i=>i.type.startsWith('image/'))){e.preventDefault();e.stopPropagation();if(live1)send(enc.encode('\x16'))}},true);
   t.parser.registerOscHandler(777,d=>{const[k,c,...a]=d.split(';');if(live1&&k==='kit'&&Object.hasOwn(KIT,c))KIT[c](a.join(';'));return true});
   const ws=new WebSocket(`ws://${location.host}/api/term?id=${w.sid}${ask}`),enc=new TextEncoder();ws.binaryType='arraybuffer';
   let live1=false;const send=d=>ws.readyState===1&&ws.send(d),dims=()=>send(JSON.stringify([t.cols,t.rows]));
@@ -213,6 +219,9 @@ function locked(b,w,go){
 
 // ---------- Claude: the real Claude Code.
 APPS.claude.n='Claude Code';APPS.claude.info='In the terminal';
+// Claude Code may already run in a normal terminal, because it was typed there. Then that window comes forward, not a second one.
+addEventListener('load',()=>{const old=start;start=(k,arg)=>{const all=desks.flatMap(d=>d.w),w=k==='claude'&&!arg&&!all.some(x=>x.id===k)&&all.find(x=>x.sid&&D.claude?.includes(x.sid));
+  if(!w)return old(k,arg);if(w.desk!==cur)go(w.desk);focus(w);w.e.querySelector('.xterm textarea')?.focus();return w}});
 APPS.claude.make=(b,w)=>{named(w);locked(b,w,()=>shell(b,w,'&app=claude'+(w.arg?'&ask='+encodeURIComponent(w.arg):'')))};
 
 // ---------- Brave, Spotify and the Claude app: programs with windows of their own, above the desktop. Ours only opens them.
