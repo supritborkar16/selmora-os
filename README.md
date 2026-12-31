@@ -214,7 +214,7 @@ The PC's own disks are locked against writing from the moment Selmora starts.
 
 ## Build it
 
-You need Windows with Docker Desktop running, and a PC that lets Docker use KVM.
+You need Docker and a PC that can run virtual machines (KVM). On Windows that is Docker Desktop, on Linux Docker with its `buildx` part.
 
 > [!IMPORTANT]
 > **A fresh copy of this repository does not build yet.** The wallpapers are other people's art, so they are not included. Add your own first, as shown below.
@@ -239,12 +239,14 @@ Keep one entry called `w16`, because the desktop falls back to it. The other lay
 
 </details>
 
-| To do this | Run in PowerShell |
-| --- | --- |
-| Build the system | `.\OS\build.ps1` |
-| Start it, full screen | `.\OS\run.ps1` |
-| Start it without saving anything | `.\OS\run.ps1 -Throwaway` |
-| Build again and wipe your files and login | `.\OS\build.ps1 -Fresh` |
+| To do this | Windows, in PowerShell | Linux |
+| --- | --- | --- |
+| Build the system | `.\OS\build.ps1` | `OS/build.sh` |
+| Start it, full screen | `.\OS\run.ps1` | `OS/run.sh` |
+| Start it without saving anything | `.\OS\run.ps1 -Throwaway` | `OS/run.sh --throwaway` |
+| Build again and wipe your files and login | `.\OS\build.ps1 -Fresh` | `OS/build.sh --fresh` |
+
+The Linux scripts are new. If the window stays black, try `OS/run.sh --no-gpu`. Writing a USB stick still needs Windows.
 
 A normal rebuild keeps your files and login. <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>F</kbd> leaves full screen.
 
