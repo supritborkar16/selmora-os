@@ -2,7 +2,8 @@
 # settings and logins stay. Any other stick is erased. Double-click "Put Selmora on a stick.bat" to start it.
 # It only takes drives in a USB port, never the disk Windows is on, and asks before it erases anything.
 # The system it writes is made for real PCs and is empty: your files and login in the virtual machine are not in it.
-# An older stick can have too little room for a bigger system. Then your files are first copied to this PC, and put back behind it.
+# The new system goes next to the one that works, when the stick has room for two. So an update that stops halfway does no harm.
+# A stick from before January 2027 is laid out differently. Its files are first copied to this PC, and put back in the new layout.
 #   -Rebuild  makes that system again from today's code (needs Docker Desktop running)
 #   -Disk 1   takes that drive instead of asking which. The checks and the last question stay.
 # Keep this file plain ASCII: Windows PowerShell reads it wrongly otherwise.
@@ -59,44 +60,78 @@ public static class Stick {
       Console.WriteLine(); return at == all ? -1 : at;
     }
   }
-  // Where the system is and how much room it has: start, size. Stops unless this is laid out exactly as pack.sh does it.
-  static long[] Room(Stream s) {
+  // Where the named parts of the drive are: start and size. Stops when it is not a drive that pack.sh laid out, now or in 2026.
+  static Dictionary<string, long[]> Parts(Stream s) {
     var b = new byte[34 * 512]; s.Position = 0; var no = new IOException("This is not a Selmora stick that can be updated. Nothing was changed.");
     if (Fill(s, b, b.Length) != b.Length || System.Text.Encoding.ASCII.GetString(b, 512, 8) != "EFI PART" || BitConverter.ToInt64(b, 512 + 72) != 2 || BitConverter.ToInt32(b, 512 + 84) != 128) throw no;
-    var p = new long[6]; var name = new string[3];
-    for (int i = 0; i < 3; i++) {
-      int e = 1024 + i * 128; long first = BitConverter.ToInt64(b, e + 32);
-      p[i * 2] = first * 512; p[i * 2 + 1] = (BitConverter.ToInt64(b, e + 40) - first + 1) * 512;
-      name[i] = System.Text.Encoding.Unicode.GetString(b, e + 56, 72).TrimEnd('\0');
+    var all = new Dictionary<string, long[]>(); long end = 2 * Head;
+    for (int i = 1; i < 6; i++) {
+      int e = 1024 + i * 128; long first = BitConverter.ToInt64(b, e + 32) * 512, size = (BitConverter.ToInt64(b, e + 40) + 1) * 512 - first;
+      if (first == 0) break;
+      if (first < end || first % Head != 0 || size < 2 * Head) throw no;   // in order, and never over each other
+      end = first + size; var name = System.Text.Encoding.Unicode.GetString(b, e + 56, 72).TrimEnd('\0');
+      if (all.ContainsKey(name)) throw no; all[name] = new long[] { first, size };
     }
-    if (name[1] != "USBKIT" || (name[2] != "selmora-data" && name[2] != "persistence")) throw no;
-    if (p[2] < 2 * Head || p[2] % Head != 0 || p[3] < 2 * Head || p[4] < p[2] + p[3]) throw no;   // your files start after it
-    return new long[] { p[2], p[3], p[4], p[5] };
+    if (all.ContainsKey("persistence")) { all["selmora-data"] = all["persistence"]; all.Remove("persistence"); }
+    if (!all.ContainsKey("selmora-data") || !(all.ContainsKey("USBKIT") || all.ContainsKey("selmora-boot") && all.ContainsKey("selmora-a"))) throw no;
+    return all;
   }
-  // Replaces only the system. Your files are in the part behind it, which is never written to. The answer is as in Compare.
-  // As in Write the first 1 MB goes last. Stopped halfway, the stick does not start, but updating it again repairs it.
+  // The version of a system: the serial number of its file system. 0: there is none, or it is only half written.
+  static long Version(Stream s, long at) {
+    var b = new byte[512]; s.Position = at; Fill(s, b, 512);
+    return b[510] == 0x55 && b[511] == 0xAA && System.Text.Encoding.ASCII.GetString(b, 71, 11).TrimEnd() == "USBKIT" ? (long)BitConverter.ToUInt32(b, 67) : 0;
+  }
+  // What the starter remembers, see grub.cfg: where it is, or -1, and the text.
+  static long Memory(Stream s, long[] boot, out string text) {
+    var b = new byte[boot[1]]; s.Position = boot[0]; int n = Fill(s, b, b.Length); long at = -1; text = "";
+    for (int i = 0; i + 1024 <= n; i += 512) {
+      if (b[i] != '#' || b[i + 1] != ' ' || b[i + 2] != 'G') continue;
+      var t = System.Text.Encoding.ASCII.GetString(b, i, 1024); if (!t.StartsWith("# GRUB Environment Block\nselmora=1\n")) continue;
+      if (at >= 0) { text = ""; return -1; }   // two: do not guess
+      at = boot[0] + i; text = t;
+    }
+    return at;
+  }
+  static long Said(string text, string what) { long v = 0; foreach (var x in text.Split('\n')) if (x.StartsWith(what + "=")) long.TryParse(x.Substring(what.Length + 1), out v); return v; }
+  // Replaces only the system. When the stick has room for two, the one that works stays, and starts again if the new one does not.
+  // Your files and settings are in other parts, which are never written to. The answer is as in Compare.
+  // As in Write the first 1 MB goes last, so half a system is never started. Updating again repairs it.
   public static long Update(string image, string to) {
     long from, start, all;
     using (var src = File.OpenRead(image)) using (var h = Open(to, true)) using (var dst = new FileStream(h, FileAccess.ReadWrite, 1, false)) {
-      var a = Room(src); var d = Room(dst); from = a[0]; start = d[0];
-      var head = new byte[Head]; src.Position = from; Fill(src, head, Head);
+      var a = Parts(src); var d = Parts(dst); string text; long[] room;
+      if (!a.ContainsKey("selmora-a")) throw new IOException("The system file is from an older version. Run this again with -Rebuild. Nothing was changed.");
+      if (!d.ContainsKey("selmora-a")) throw new IOException("This stick has the older layout. Nothing was changed.");
+      from = a["selmora-a"][0]; room = d["selmora-a"]; long ver = Version(src, from), mem = Memory(dst, d["selmora-boot"], out text);
+      if (d.ContainsKey("selmora-b")) {
+        long va = Version(dst, room[0]), vb = Version(dst, d["selmora-b"][0]), good = Said(text, "good");
+        bool keepB = vb != 0 && (vb == good || va != good && vb > va);
+        if (ver < (keepB ? vb : va)) throw new IOException("The stick already has a newer version. Nothing was changed.");
+        if (!keepB && va != 0) room = d["selmora-b"];
+      }
+      start = room[0]; var head = new byte[Head]; src.Position = from; Fill(src, head, Head);
       // The system says itself how big it is. The part it came in may be bigger.
       all = (long)BitConverter.ToUInt32(head, 32) * BitConverter.ToUInt16(head, 11);
-      if (head[510] != 0x55 || head[511] != 0xAA || all < 2 * Head || all % 512 != 0 || all > a[1]) throw new IOException("The system file is not right. Nothing was changed.");
-      if (all > d[1]) throw new IOException("The new system is " + ((all - d[1]) / Head + 1) + " MB too big for the room on this stick. Nothing was changed.");
+      if (ver == 0 || all < 2 * Head || all % 512 != 0 || all > a["selmora-a"][1]) throw new IOException("The system file is not right. Nothing was changed.");
+      if (all > room[1]) throw new IOException("The new system is " + ((all - room[1]) / Head + 1) + " MB too big for the room on this stick. Nothing was changed.");
       dst.Position = start; dst.Write(new byte[Head], 0, Head); dst.Flush(true);
       var b = new byte[Piece]; long at = Head; src.Position = from + Head; dst.Position = start + Head;
       while (at < all) {
         int n = Fill(src, b, (int)Math.Min(Piece, all - at)); if (n == 0) throw new IOException("The system file ended too early. Update again.");
         dst.Write(b, 0, n); at += n; Say("Writing", at, all);
       }
+      // This very version did not start before: it gets its two tries again.
+      if (mem >= 0 && (Said(text, "tried") == ver || Said(text, "again") == ver)) {
+        var keep = new List<string>(); foreach (var x in text.TrimEnd('#').Split('\n')) if (x != "" && !x.StartsWith("tried=") && !x.StartsWith("again=")) keep.Add(x);
+        dst.Position = mem; dst.Write(System.Text.Encoding.ASCII.GetBytes((string.Join("\n", keep) + "\n").PadRight(1024, '#')), 0, 1024);
+      }
       dst.Flush(true); dst.Position = start; dst.Write(head, 0, Head); dst.Flush(true); Console.WriteLine();
     }
     return Compare(image, from, to, start, all);
   }
-  // How big the system in an image is.
+  // How big the system in an image is. 0: an image from before the new layout.
   public static long Needs(string image) {
-    using (var s = File.OpenRead(image)) { var b = new byte[512]; s.Position = Room(s)[0]; Fill(s, b, 512); return (long)BitConverter.ToUInt32(b, 32) * BitConverter.ToUInt16(b, 11); }
+    using (var s = File.OpenRead(image)) { var p = Parts(s); if (!p.ContainsKey("selmora-a")) return 0; var b = new byte[512]; s.Position = p["selmora-a"][0]; Fill(s, b, 512); return (long)BitConverter.ToUInt32(b, 32) * BitConverter.ToUInt16(b, 11); }
   }
   // Which pieces of your files' part are in use: start and length, counted from its start. Null when only reading all of it is safe.
   static List<long[]> Used(Stream s, long at, long size) {
@@ -130,7 +165,7 @@ public static class Stick {
   // Copies your files' part to a file on this PC, then reads both again and compares them. Only reads the stick. move.sh opens the file.
   public static long Rescue(string from, string to) {
     using (var h = Open(from, false)) using (var s = new FileStream(h, FileAccess.Read, 1, false)) {
-      var r = Room(s); long at = r[2], size = r[3] / 4096 * 4096, all = 0, done = 0; var list = Used(s, at, size); bool whole = list == null;
+      var r = Parts(s)["selmora-data"]; long at = r[0], size = r[1] / 4096 * 4096, all = 0, done = 0; var list = Used(s, at, size); bool whole = list == null;
       if (whole) { Console.WriteLine("Selmora was not shut down properly, so everything on the stick is read. This takes longer."); list = new List<long[]> { new long[] { 0, size } }; }
       foreach (var x in list) all += x[1];
       if (!whole && all + (1L << 30) > new DriveInfo(Path.GetPathRoot(to)).AvailableFreeSpace) throw new IOException("This PC has too little free space for your files. Nothing was changed.");
@@ -159,10 +194,12 @@ public static class Stick {
 
 function Size($n) { if ($n -ge 1GB) { '{0:n1} GB' -f ($n / 1GB) } else { '{0:n0} MB' -f ($n / 1MB) } }
 function Get-Letters($d) { @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object { [int]$_.DriveLetter } | ForEach-Object { [string]$_.DriveLetter }) }
-# Does it look like a Selmora stick? Only for the question: Update looks at the drive itself before it writes.
-function Test-Selmora($d) {
-  $p = @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Sort-Object Offset)
-  $p.Count -eq 3 -and $p[1].Offset -eq 2MB -and (($p | ForEach-Object { "$($_.GptType)".Trim('{}') }) -join ' ') -eq '21686148-6449-6e6f-744e-656564454649 c12a7328-f81f-11d2-ba4b-00a0c93ec93b 0fc63daf-8483-4772-8e79-3d69d8477de4'
+# Is it a Selmora stick? 'new', 'old' (from before January 2027), or nothing. Only for the question: Update looks at the drive itself before it writes.
+function Get-Layout($d) {
+  $p = @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Sort-Object Offset); if ($p.Count -lt 3 -or $p[1].Offset -ne 2MB) { return }
+  $linux = '0fc63daf-8483-4772-8e79-3d69d8477de4'; $start = "21686148-6449-6e6f-744e-656564454649 c12a7328-f81f-11d2-ba4b-00a0c93ec93b $linux"
+  $is = ($p | ForEach-Object { "$($_.GptType)".Trim('{}') }) -join ' '
+  if ($is -eq $start) { 'old' } elseif ($is -match "^$start $linux( $linux)?( ebd0a0a2-b9e5-4433-87c0-68b6b72699c7)?$") { 'new' }
 }
 # What makes a drive this drive, so it cannot be swapped for another one between the question and the writing.
 function Get-Key($d) { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes((@($d.Number, $d.UniqueId, $d.SerialNumber, $d.FriendlyName, $d.Size) -join '|'))) }
@@ -187,7 +224,7 @@ function Show-Drive($d) {
     $in = @(Get-ChildItem -LiteralPath "$l`:\" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
     Write-Host ("       {0}: {1}, {2} used: {3}{4}" -f $l, $v.FileSystemLabel, (Size ($v.Size - $v.SizeRemaining)), $(if ($in) { ($in | Select-Object -First 6) -join ', ' } else { 'nothing you can see' }), $(if ($in.Count -gt 6) { " and $($in.Count - 6) more" }))
   }
-  if (Test-Selmora $d) { Write-Host '       Selmora is on it.' }
+  if (Get-Layout $d) { Write-Host '       Selmora is on it.' }
 }
 
 function New-Image {
@@ -244,7 +281,7 @@ function Write-Disk {
       Write-Host 'Do not unplug the stick.'
       if ([Stick]::Update($Image, "\\.\PhysicalDrive$Disk") -ne -1) { throw 'The stick did not keep what was written. Your files were not touched. Try the update once more. If it fails again, the stick may be worn out.' }
     } finally { $held | ForEach-Object { $_.Dispose() } }
-    Write-Host "`nUpdated, and checked. Your files, settings and logins were not touched. Remove the stick safely." -ForegroundColor Green
+    Write-Host "`nUpdated, and checked. Your files, settings and logins were not touched. Remove the stick safely, then start Selmora from it." -ForegroundColor Green
     return
   }
   try {
@@ -257,13 +294,14 @@ function Write-Disk {
     [Stick]::Write($Image, "\\.\PhysicalDrive$Disk", $d.Size)
     if ([Stick]::Compare($Image, "\\.\PhysicalDrive$Disk") -ne -1) { throw 'The stick did not keep what was written. It may be worn out. Do not use it.' }
   } finally { $held | ForEach-Object { $_.Dispose() } }
-  Write-Host "`nDone, and checked. Windows may ask to format a drive now: choose Cancel. Then remove the stick safely." -ForegroundColor Green
+  Write-Host "`nDone, and checked. Windows may ask to format a drive now: choose Cancel. Remove the stick safely and start Selmora from it once.`nThat first start adds the SELMORA drive for your documents." -ForegroundColor Green
 }
 
 try {
   if ($Go) { Write-Disk; $code = 0 }
   else {
     if ($Rebuild -or -not (Test-Path -LiteralPath $Image)) { New-Image }
+    elseif (-not [Stick]::Needs((Resolve-Path -LiteralPath $Image).Path)) { Write-Host 'The system on this PC is from before the new layout, so it is made again.'; New-Image }
     Write-Host "Selmora of $((Get-Item -LiteralPath $Image).LastWriteTime.ToString('d MMMM yyyy, HH:mm')). To make it from newer code, run write-stick.ps1 -Rebuild."
     if ($Disk -lt 0) {
       $ok = @(Get-Disk | Where-Object { "$($_.BusType)" -eq 'USB' } | Sort-Object Number | Where-Object { $no = Get-Refusal $_; if ($no) { Write-Host "Left out: $($_.FriendlyName), because $no." }; -not $no })
@@ -282,7 +320,7 @@ try {
       if ($again) { $Image = $moved; $no = Get-Refusal $d; if ($no) { throw "Drive $Disk is not used: $no." } }
     }
     if ($again) { }
-    elseif (Test-Selmora $d) {
+    elseif ($layout = Get-Layout $d) {
       Write-Host ''; Show-Drive $d
       Write-Host "`nUPDATE puts this system on it and keeps your files, settings and logins. Shut Selmora down properly first.`nERASE wipes everything on it for good and starts empty."
       $a = Read-Host 'Type UPDATE or ERASE'; if ($a -eq 'UPDATE') { $Keep = $true } elseif ($a -cne 'ERASE') { throw 'Nothing was changed.' }
@@ -290,9 +328,12 @@ try {
       Write-Host "`nEverything on this drive will be erased for good:" -ForegroundColor Yellow; Show-Drive $d
       if ((Read-Host 'Type ERASE to go on') -cne 'ERASE') { throw 'Nothing was erased.' }
     }
-    $copy = ''; $need = [Stick]::Needs((Resolve-Path -LiteralPath $Image).Path); $room = @(Get-Partition -DiskNumber $Disk | Sort-Object Offset)[1].Size
-    if ($Keep -and $need -gt $room) {
-      Write-Host "`nThe new system needs $(Size $need) and this stick has room for $(Size $room). So your files are copied to this PC first,`nthe stick gets a new layout, and your files are put back. The stick is only erased when the copy is checked."
+    if ($Keep -and $layout -eq 'new') {
+      $need = [Stick]::Needs((Resolve-Path -LiteralPath $Image).Path); $room = @(Get-Partition -DiskNumber $Disk | Sort-Object Offset)[2].Size
+      if ($need -gt $room) { throw "The new system needs $(Size $need) and this stick has room for $(Size $room). Nothing was changed. To use it, copy your files off the SELMORA drive, run this again and choose ERASE." }
+    }
+    if ($Keep -and $layout -eq 'old') {
+      Write-Host "`nThis stick gets the new layout, with a drive for your documents that Windows can open. Your files are copied to this PC first,`nand then put back. The stick is only erased when the copy is checked."
       Test-Image; $ErrorActionPreference = 'Continue'; docker info 2>$null | Out-Null; $off = $LASTEXITCODE; $ErrorActionPreference = 'Stop'
       if ($off) { throw 'This needs Docker Desktop. Start it and try again. Nothing was changed.' }
       $copy = "files-$(Get-Date -Format 'yyyy-MM-dd-HHmmss').keep"
