@@ -1,0 +1,10 @@
+[Unit]
+Description=Tell the starter that this version works
+After=kiosk.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/usbkit/good
+
+[Install]
+WantedBy=graphical.target

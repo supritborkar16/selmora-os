@@ -1,0 +1,37 @@
+#!/usr/bin/python3
+"""Tells the starter (OS/grub.cfg) that this version reached the desktop. Until then a new version gets two tries, and after that
+the one before it starts again. The file is changed in place: the starter and write-stick.ps1 look for it where it is."""
+import json, os, re, subprocess, tempfile, time
+from pathlib import Path
+
+HEAD = b'# GRUB Environment Block\n'
+
+
+def change(b, **new):
+    assert len(b) == 1024 and b.startswith(HEAD), 'That is not what the starter wrote.'
+    have = dict(x.split('=', 1) for x in b[len(HEAD):].decode().rstrip('#').splitlines() if '=' in x) | new
+    out = HEAD + ''.join(f'{k}={v}\n' for k, v in have.items()).encode(); assert len(out) <= 1024
+    return out.ljust(1024, b'#')
+
+
+def main():
+    v = re.search(r'selmora\.version=(\d+)', Path('/proc/cmdline').read_text())
+    if not v: return
+    for _ in range(600):
+        if os.path.exists('/run/user/1000/desktop.up'): break
+        time.sleep(1)
+    else: raise SystemExit('The desktop did not open.')
+    run = lambda *a: subprocess.run(a, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+    medium = Path(run('findmnt', '-nvo', 'SOURCE', '/run/live/medium')).name; s = Path('/sys/class/block', medium).resolve()
+    if '/usb' not in str(s): return   # loaded into memory, or not a stick
+    boot = next(p['node'] for p in json.loads(run('sfdisk', '-J', '/dev/' + s.parent.name))['partitiontable']['partitions'] if p.get('name') == 'selmora-boot')
+    with tempfile.TemporaryDirectory(dir='/run') as d:
+        run('mount', '-t', 'vfat', boot, d)
+        try:
+            with open(d + '/selmora.env', 'r+b') as f:
+                b = f.read(); n = change(b, good=v[1])
+                if n != b: f.seek(0); f.write(n); f.flush(); os.fsync(f.fileno()); print('This version works:', v[1])
+        finally: run('umount', d)
+
+
+if __name__ == '__main__': main()
