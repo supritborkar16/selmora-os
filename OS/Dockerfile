@@ -69,8 +69,8 @@ RUN --mount=from=brave,source=/debs,target=/tmp/brave --mount=from=spotify,sourc
 RUN apt-get update && apt-get install -y systemd-zram-generator earlyoom && apt-get distclean
 # Opens the PC backup that Backup/backup.ps1 makes in Windows.
 RUN apt-get update && apt-get install -y restic && apt-get distclean
-# For making your space as big as the stick, see /usr/lib/usbkit/grow.
-RUN apt-get update && apt-get install -y fdisk e2fsprogs && apt-get distclean
+# For using the whole stick, see /usr/lib/usbkit/grow. exfatprogs makes and repairs the drive that Windows can open too.
+RUN apt-get update && apt-get install -y fdisk e2fsprogs exfatprogs && apt-get distclean
 # Bluetooth, and which Wi-Fi channels each country allows.
 RUN apt-get update && apt-get install -y bluez libspa-0.2-bluetooth python3-dbus-fast wireless-regdb pipewire-bin && apt-get distclean
 # For finding out what is wrong: is there a network, what is this file.

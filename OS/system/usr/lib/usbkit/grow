@@ -1,17 +1,81 @@
-#!/bin/sh
-# A new stick has 1 GB for your files. This stretches that space over the whole stick, while it is in use.
-# It only ever touches the drive your files are on right now, and only when that is a USB drive.
-set -e
-# The desktop first: a slow stick cannot do both at once.
-for i in $(seq 300); do [ -e /run/user/1000/desktop.up ] && break; sleep 1; done
-P=$(findmnt -nvo SOURCE /home/kit); p=${P#/dev/}
-[ "$(lsblk -dno PARTLABEL "$P")" = selmora-data ] || exit 0
-S=$(readlink -f "/sys/class/block/$p"); case $S in */usb[0-9]*) ;; *) exit 0 ;; esac
-d=$(basename "$(dirname "$S")"); D=/dev/$d; N=$(cat "$S/partition")
-# Both are counted in 512-byte pieces. Less than 64 MB left over is not worth it.
-if [ $(( $(cat "/sys/class/block/$d/size") - $(cat "$S/start") - $(cat "$S/size") )) -gt 131072 ]; then
-  sfdisk -q --no-reread --no-tell-kernel --force --relocate gpt-bak-std "$D"
-  echo ',+' | sfdisk -q --no-reread --no-tell-kernel --force -N "$N" "$D"
-  partx -u --nr "$N" "$D"
-fi
-resize2fs "$P"   # does nothing when it already fits
+#!/usr/bin/python3
+"""Uses the whole stick, on its first start. A new stick only has the system and a small space for your settings.
+
+This adds, on the drive your settings are on right now and only when that is a USB drive:
+  selmora-b   room for the next system, so an update never touches the one that works
+  SELMORA     your documents, in a format that Windows, Mac and Linux can all open
+and makes the space for settings bigger. On a stick too small for all three, the room for the next system is left out first.
+The table is written once. SELMORA is only ever formatted while it is still called "SELMORA-new".
+"""
+import json, os, subprocess, sys, time
+from pathlib import Path
+
+M = 1 << 20; G = 1 << 30; S = 512
+
+
+def run(*a, **k): return subprocess.run(a, check=True, text=True, stdout=subprocess.PIPE, **k).stdout
+
+
+def plan(size, start, now, system):
+    """How big your settings, the second system and SELMORA get, in bytes. 0: not there. All start at whole megabytes."""
+    rest = (size - M) // M * M - start            # the last megabyte is for the spare table
+    mine = max(now, min(16 * G, max(2 * G, rest // 4 // M * M)))
+    if rest >= mine + system + 2 * G: return mine, system, rest - mine - system
+    mine = max(now, min(2 * G, rest // 2 // M * M))
+    if rest >= mine + G: return mine, 0, rest - mine
+    return max(now, rest), 0, 0
+
+
+def parts(disk): return {p.get('name', ''): p for p in json.loads(run('sfdisk', '-J', disk))['partitiontable']['partitions']}
+
+
+def tell(disk, p):
+    """Makes the running system see one new or bigger part."""
+    n = p['node'].removeprefix(disk).lstrip('p'); there = os.path.exists(p['node'])
+    run('partx', '-u' if there else '-a', '--nr', n, disk)
+    for _ in range(50):
+        if os.path.exists(p['node']): return
+        time.sleep(.1)
+    raise SystemExit(f"{p['node']} did not appear.")
+
+
+def main():
+    # The desktop first: a slow stick cannot do both at once.
+    for _ in range(300):
+        if os.path.exists('/run/user/1000/desktop.up'): break
+        time.sleep(1)
+    home = run('findmnt', '-nvo', 'SOURCE', '/home/kit').strip(); sysfs = Path('/sys/class/block') / Path(home).name
+    if not home.startswith('/dev/') or not (sysfs / 'partition').exists() or '/usb' not in str(sysfs.resolve()): return
+    disk = '/dev/' + sysfs.resolve().parent.name; have = parts(disk); data = have.get('selmora-data')
+    if not data or data['node'] != home or 'selmora-a' not in have: return
+    size = int((Path('/sys/class/block') / Path(disk).name / 'size').read_text()) * S
+    if len(have) == 4:   # as pack.sh made it, so nothing of yours can be behind it
+        start, now = data['start'] * S, data['size'] * S
+        mine, second, shared = plan(size, start, now, have['selmora-a']['size'] * S)
+        if mine + second + shared > now + 64 * M:
+            at = start + mine; new = []
+            if second: new.append((at, second, 'linux', 'selmora-b', ', attrs="GUID:62,63"')); at += second
+            if shared: new.append((at, shared, 'EBD0A0A2-B9E5-4433-87C0-68B6B72699C7', 'SELMORA-new', ''))
+            # What an earlier life of this stick left there must not look like a system or like files.
+            with open(disk, 'r+b') as d:
+                for a, *_ in new: d.seek(a); d.write(bytes(M))
+                d.flush(); os.fsync(d.fileno())
+            lines = []
+            for x in run('sfdisk', '-d', disk).splitlines():
+                if x.startswith('last-lba'): continue   # the stick is bigger than the image was
+                if x.startswith(home + ' '): x = x.replace(f"size={x.split('size=')[1].split(',')[0]}", f'size={mine // S}')
+                lines.append(x)
+            lines += [f'start={a // S}, size={n // S}, type={t}, name="{name}"{more}' for a, n, t, name, more in new]
+            run('sfdisk', '-q', '--no-reread', '--no-tell-kernel', '--force', disk, input='\n'.join(lines) + '\n')
+            print(f'Settings {mine // M} MB, second system {second // M} MB, SELMORA {shared // M} MB', flush=True)
+            have = parts(disk)
+    for n in ('selmora-data', 'selmora-b', 'SELMORA-new'):
+        p = have.get(n)
+        if p and (not os.path.exists(p['node']) or int((Path('/sys/class/block') / Path(p['node']).name / 'size').read_text()) != p['size']): tell(disk, p)
+    run('resize2fs', home, stderr=subprocess.STDOUT)   # does nothing when it already fits
+    if p := have.get('SELMORA-new'):
+        run('mkfs.exfat', '-L', 'SELMORA', p['node']); os.sync()
+        run('sfdisk', '-q', '--no-reread', '--no-tell-kernel', '--force', '--part-label', disk, p['node'].removeprefix(disk).lstrip('p'), 'SELMORA')
+
+
+if __name__ == '__main__': main()
