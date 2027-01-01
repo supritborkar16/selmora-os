@@ -90,10 +90,10 @@ RUN chmod -x /etc/systemd/system/*.service /etc/systemd/system/*.mount /etc/font
  && chmod 755 /usr/lib/usbkit/* /usr/local/bin/* /etc/initramfs-tools/hooks/selmora /etc/initramfs-tools/scripts/*/selmora \
  && sed -i -E 's#^Exec=/usr/bin/brave-browser-stable( --incognito)?#Exec=/usr/lib/usbkit/open#' /usr/share/applications/*rave*.desktop \
  && sed -i 's#^Exec=claude-desktop#Exec=/usr/lib/usbkit/open claudeapp#' /usr/share/applications/com.anthropic.Claude.desktop && grep -q '^Exec=/usr/lib/usbkit/open claudeapp' /usr/share/applications/com.anthropic.Claude.desktop \
- && mkdir -p /etc/skel/Documents /etc/skel/Pictures /etc/skel/Music /etc/skel/Projects \
+ && mkdir -p /etc/skel/Documents /etc/skel/Pictures /etc/skel/Music /etc/skel/Videos /etc/skel/Downloads /etc/skel/Projects \
  && useradd -m -u 1000 -s /bin/bash -G video,audio,render,netdev,bluetooth,systemd-journal kit && passwd -l kit && passwd -l root \
  && systemctl set-default graphical.target \
- && systemctl enable kiosk.service usbkit-test.service selmora-grow.service selmora-keep.service NetworkManager bluetooth systemd-timesyncd earlyoom \
+ && systemctl enable kiosk.service usbkit-test.service selmora-shared.service selmora-grow.service selmora-good.service selmora-keep.service NetworkManager bluetooth systemd-timesyncd earlyoom \
  && systemctl disable NetworkManager-wait-online.service \
  && systemctl --global mask gnome-keyring-daemon.service gnome-keyring-daemon.socket \
  && systemctl mask getty@tty1.service systemd-firstboot.service ldconfig.service apt-daily.timer apt-daily-upgrade.timer \
