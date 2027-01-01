@@ -1,11 +1,13 @@
 [Unit]
-Description=Use the whole stick for your files
-After=kiosk.service
+Description=Use the whole stick, and move your documents to the part Windows can open
+After=kiosk.service selmora-shared.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/lib/usbkit/grow
+ExecStart=/usr/lib/usbkit/shared late
 Nice=10
+TimeoutStartSec=infinity
 
 [Install]
 WantedBy=graphical.target

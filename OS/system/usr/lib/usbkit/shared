@@ -1,0 +1,151 @@
+#!/usr/bin/python3
+"""Puts Documents, Pictures and the like on SELMORA, the part of the stick that Windows and other PCs can open too.
+
+  shared early   before the desktop: opens SELMORA and shows its folders as yours. A folder that still has files in the private
+                 space of this stick is left for later, because moving them can take long.
+  shared late    after the desktop: moves those files over, then shows that folder too.
+  shared off     closes everything, when the PC is switched off.
+
+A file is only removed from its old place after its copy was read back and is the same. What SELMORA cannot hold, such as links and
+names with a ? in them, goes to "Only in Selmora" in your files instead. Stopped halfway, it goes on at the next start.
+"""
+import ctypes, hashlib, json, os, shutil, subprocess, sys
+from pathlib import Path
+
+HOME = Path(os.environ.get('SHARED_HOME', '/home/kit')); AT = Path(os.environ.get('SHARED_AT', '/run/shared'))
+ASIDE = HOME / 'Only in Selmora'
+FOLDERS = 'Documents', 'Pictures', 'Music', 'Videos', 'Downloads', 'Restored'
+ALL = 'SELMORA'   # the whole drive, for what was put beside those folders in Windows
+UID = GID = 1000
+C = ctypes.CDLL(None, use_errno=True)
+
+
+def say(*a): print(*a, flush=True)
+def run(*a): return subprocess.run(a, check=True, text=True, stdout=subprocess.PIPE).stdout
+
+
+def flush(p):
+    fd = os.open(p, os.O_RDONLY)
+    try:
+        if C.syncfs(fd): raise OSError(ctypes.get_errno(), 'The stick did not take it')
+    finally: os.close(fd)
+
+
+def folder(p):
+    """Makes it if needed, and makes it yours."""
+    if not p.is_dir(): p.mkdir(parents=True); os.chown(p, UID, GID)
+    return p
+
+
+def part():
+    """SELMORA on the stick that has your settings. Never one of the same name somewhere else."""
+    home = run('findmnt', '-nvo', 'SOURCE', str(HOME)).strip(); sysfs = Path('/sys/class/block') / Path(home).name
+    if not home.startswith('/dev/') or not (sysfs / 'partition').exists() or '/usb' not in str(sysfs.resolve()): return None
+    disk = '/dev/' + sysfs.resolve().parent.name
+    all = {p.get('name'): p['node'] for p in json.loads(run('sfdisk', '-J', disk))['partitiontable']['partitions']}
+    return all.get('SELMORA') if all.get('selmora-data') == home else None
+
+
+def open_it():
+    if os.path.ismount(AT): return True
+    p = part()
+    if not p: return False
+    kind = subprocess.run(['blkid', '-p', '-o', 'value', '-s', 'TYPE', p], text=True, stdout=subprocess.PIPE).stdout.strip()
+    if kind == 'exfat':
+        # Pulled out without "eject": repair it first. The flag for that is in the first sector.
+        with open(p, 'rb') as f: f.seek(106); dirty = f.read(1)[0] & 2
+        if dirty: say('SELMORA was not closed properly.'); subprocess.run(['fsck.exfat', '-p', p])
+    elif kind == 'ntfs': kind = 'ntfs3'
+    elif kind != 'vfat': say(f'SELMORA has a format that is not known here: {kind or "none"}.'); return False
+    AT.mkdir(parents=True, exist_ok=True)
+    run('mount', '-t', kind, '-o', f'rw,nosuid,nodev,noatime,uid={UID},gid={GID},umask=077', p, str(AT)); return True
+
+
+def show(n):
+    mine = folder(HOME / n)
+    if not os.path.ismount(mine): run('mount', '--bind', str(AT if n == ALL else folder(AT / n)), str(mine))
+
+
+def fits(p, top=True):
+    """Can SELMORA hold this file or folder, with everything in it, under the same names?"""
+    n = p.name
+    try: ok = len(n.encode('utf-16-le')) <= 510
+    except UnicodeEncodeError: return False
+    if not ok or n[-1] in ' .' or any(c in '"*/:<>?\\|' or ord(c) < 32 for c in n) or p.is_symlink(): return False
+    if p.is_file(): return True
+    if not p.is_dir(): return False
+    inside = list(p.iterdir())
+    return len({x.name.upper() for x in inside}) == len(inside) and all(fits(x) for x in inside)
+
+
+def look(p):
+    """What is in it: {name: (size, time)}, folders with None."""
+    if p.is_file(): s = p.stat(); return {'': (s.st_size, s.st_mtime_ns)}
+    out = {}
+    for d, dirs, names in os.walk(p):
+        for x in dirs: out[os.path.relpath(os.path.join(d, x), p)] = None
+        for x in names: s = os.stat(os.path.join(d, x)); out[os.path.relpath(os.path.join(d, x), p)] = s.st_size, s.st_mtime_ns
+    return out
+
+
+def same(a, b):
+    """Reads both, the copy from the stick itself and not from memory."""
+    x, y = look(a), look(b)
+    if x.keys() != y.keys() or any((v is None) != (y[k] is None) or v and v[0] != y[k][0] for k, v in x.items()): return False
+    def sum(p):
+        h = hashlib.sha256()
+        with open(p, 'rb') as f:
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            while d := f.read(1 << 20): h.update(d)
+        return h.digest()
+    return all(v is None or sum(a / k if k else a) == sum(b / k if k else b) for k, v in x.items())
+
+
+def free(p):
+    q, i = p, 2
+    while os.path.lexists(q): q = p.with_name(f'{p.stem} {i}{p.suffix}'); i += 1
+    return q
+
+
+def drop(p): shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
+
+
+def move(n):
+    """Moves what is in one private folder to SELMORA. True when nothing is left behind."""
+    old, new, half = HOME / n, folder(AT / n), AT / '.moving'
+    things = sorted(old.iterdir()); names = {}
+    for x in things: names.setdefault(x.name.upper(), x)
+    for x in things:
+        if names[x.name.upper()] is not x or not fits(x):
+            to = free(folder(folder(ASIDE) / n) / x.name); x.rename(to); say(f'{n}/{x.name} stays in the private space.'); continue
+        before = look(x); to = new / x.name
+        if os.path.lexists(to):
+            if same(x, to): drop(x); continue   # switched off just before the old one was removed
+            to = free(to)
+        v = os.statvfs(AT); need = sum((s[0] if s else 0) + v.f_frsize for s in before.values())
+        if need + (64 << 20) > v.f_bavail * v.f_frsize: say(f'{n}/{x.name} does not fit on SELMORA.'); return False
+        if half.exists(): shutil.rmtree(half)
+        half.mkdir(); c = half / x.name
+        shutil.copytree(x, c) if x.is_dir() else shutil.copy2(x, c)
+        flush(AT)
+        if not same(x, c) or look(x) != before: say(f'{n}/{x.name} was in use. Next time.'); shutil.rmtree(half); return False
+        c.rename(to); half.rmdir(); flush(AT); drop(x)
+    flush(HOME); return not any(old.iterdir())
+
+
+def main(what):
+    if what == 'off':
+        for p in [HOME / n for n in (*FOLDERS, ALL)] + [AT]:
+            if os.path.ismount(p): subprocess.run(['umount', p]).returncode and subprocess.run(['umount', '-l', p])
+        return
+    if not open_it(): return
+    show(ALL)
+    for n in FOLDERS:
+        p = folder(HOME / n)
+        if os.path.ismount(p): continue
+        try:
+            if not any(p.iterdir()) or what == 'late' and move(n): show(n)
+        except OSError as e: say(f'{n} stays in the private space for now: {e}')
+
+
+if __name__ == '__main__': main(sys.argv[1])

@@ -1,0 +1,15 @@
+[Unit]
+Description=Your documents, on the part of the stick that Windows can open too
+# Before the desktop also means: closed after it.
+Before=kiosk.service
+RequiresMountsFor=/home/kit
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/usbkit/shared early
+ExecStop=/usr/lib/usbkit/shared off
+TimeoutStartSec=300
+
+[Install]
+WantedBy=graphical.target
