@@ -1,2 +1,2 @@
 # A USB drive with Windows files on it can be looked into, but not written to. The PC's own disks and this stick are never opened.
-ACTION!="remove", SUBSYSTEM=="block", DEVPATH=="*/usb[0-9]*", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat", ENV{ID_FS_LABEL}!="USBKIT", TAG+="systemd", ENV{SYSTEMD_WANTS}+="selmora-drive@%k.service"
+ACTION!="remove", SUBSYSTEM=="block", DEVPATH=="*/usb[0-9]*", ENV{ID_FS_TYPE}=="ntfs|exfat|vfat", ENV{ID_FS_LABEL}!="USBKIT", ENV{ID_PART_ENTRY_NAME}!="selmora-*|SELMORA*", TAG+="systemd", ENV{SYSTEMD_WANTS}+="selmora-drive@%k.service"
