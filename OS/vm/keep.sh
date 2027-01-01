@@ -6,7 +6,7 @@ cd /disk
 rm new/usbkit.sha256
 if [ -f usbkit.qcow2 ] && [ "${FRESH:-0}" != 1 ]; then
   qemu-img convert -O raw usbkit.qcow2 /tmp/old.img; qemu-img convert -O raw new/usbkit.qcow2 /tmp/new.img
-  part() { sfdisk -J "$1" | python3 -c 'import json,sys;p=json.load(sys.stdin)["partitiontable"]["partitions"][2];assert p["name"] in ("persistence","selmora-data");print(p["start"],p["size"])'; }
+  part() { sfdisk -J "$1" | python3 -c 'import json,sys;p=json.load(sys.stdin)["partitiontable"]["partitions"];p=next(x for x in p if x.get("name") in ("persistence","selmora-data"));print(p["start"],p["size"])'; }
   read -r os oz < <(part /tmp/old.img); read -r ns nz < <(part /tmp/new.img)
   [ "$oz" = "$nz" ] || { echo "The space for your files changed size. Nothing was replaced."; exit 1; }
   # Clear the new, empty area first, so no leftovers mix with your data.
