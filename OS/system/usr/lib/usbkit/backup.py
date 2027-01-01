@@ -95,9 +95,8 @@ async def bring(s, p, free):
         r, out = await restic('ls', '--json', '--recursive', s, p)
         L = [x for x in lines(out) if x.get('path')]; me = next((x for x in L if x['path'] == p), None)
         if r or not me: raise ValueError('It could not be read from the backup.')
-        need = sum(x.get('size', 0) for x in L if x['type'] == 'file'); v = os.statvfs(HOME)
+        need = sum(x.get('size', 0) for x in L if x['type'] == 'file'); BACK.mkdir(exist_ok=True); v = os.statvfs(BACK)
         if need + (50 << 20) > v.f_bavail * v.f_frsize: raise ValueError('There is not enough room on the stick for it.')
-        BACK.mkdir(exist_ok=True)
         if part.exists(): await asyncio.to_thread(shutil.rmtree, part)
         part.mkdir(); to = part / me['name']
         if me['type'] == 'dir':
