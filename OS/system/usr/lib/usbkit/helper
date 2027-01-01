@@ -9,7 +9,7 @@ HOST, PORT = '127.0.0.1', 7070
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind((HOST, PORT)); s.listen(64)
 open(os.environ['XDG_RUNTIME_DIR'] + '/usbkit.ready', 'w').close()   # the browser may start now
 
-import asyncio, fcntl, hmac, json, pty, shutil, signal, struct, subprocess, termios, time
+import asyncio, errno, fcntl, hmac, json, pty, shutil, signal, struct, subprocess, termios, time
 from pathlib import Path
 from urllib.parse import quote, unquote
 from aiohttp import web, WSMsgType
@@ -73,6 +73,21 @@ def free(p):
     return q
 
 
+def carry(a, b):
+    """Moves a file or folder, also between the private space and SELMORA. Then it is copied, and goes only when the copy is whole."""
+    try: os.rename(a, b); return
+    except OSError as e:
+        if e.errno != errno.EXDEV: raise
+    try:
+        if a.is_dir() and not a.is_symlink(): shutil.copytree(a, b, symlinks=True)
+        else: shutil.copy2(a, b, follow_symlinks=False)
+        os.sync()
+    except (OSError, shutil.Error):
+        shutil.rmtree(b) if b.is_dir() and not b.is_symlink() else b.unlink(missing_ok=True)
+        raise ValueError('It could not be moved. Is there enough room on the stick?')
+    shutil.rmtree(a) if a.is_dir() and not a.is_symlink() else a.unlink()
+
+
 async def ls(req):
     if 'trash' in req.query:
         out = []
@@ -115,7 +130,7 @@ async def do(req):
         src = next(unquote(x[5:]) for x in info.read_text().splitlines() if x.startswith('Path='))
         to = free(place(os.path.relpath(src, HOME)))
         to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(TRASH / 'files' / n, to); info.unlink()
+        await asyncio.to_thread(carry, TRASH / 'files' / n, to); info.unlink()
         return web.json_response({'n': to.name})
     p = place(d['p'])
     if op == 'mkdir':
@@ -124,6 +139,8 @@ async def do(req):
         p = free(p / name(d['n'])); p.touch(exist_ok=False)
     elif p == HOME:
         raise ValueError('Your home folder has to stay.')
+    elif op in ('rename', 'trash') and os.path.ismount(p):
+        raise ValueError('This folder has to stay. It is on the part of the stick that Windows can open too.')
     elif op == 'rename':
         to = p.with_name(name(d['n']))
         if to != p and os.path.lexists(to):
@@ -144,7 +161,8 @@ async def do(req):
         to = free(TRASH / 'files' / p.name)
         info = TRASH / 'info' / (to.name + '.trashinfo')
         info.write_text(f'[Trash Info]\nPath={quote(str(p))}\nDeletionDate={time.strftime("%Y-%m-%dT%H:%M:%S")}\n')
-        os.rename(p, to)
+        try: await asyncio.to_thread(carry, p, to)
+        except (OSError, ValueError): info.unlink(); raise
     else:
         raise ValueError('Unknown action.')
     return web.json_response({'n': p.name})
