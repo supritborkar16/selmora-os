@@ -157,7 +157,9 @@ kit fetch             # about this system
 | Wi-Fi: on, off and joining a network | ⏳ Works with simulated networks, not tried on a PC with Wi-Fi |
 | Sound level and battery on the bar | ✅ In the virtual machine the battery is the one of the PC around it |
 | Weather | 🎨 Example only |
-| Putting it on a USB stick | ✅ Works. Tried on one real stick |
+| Opening your documents from the stick in Windows, Mac or Linux | ⏳ Works in a virtual machine, not tried on a real stick yet |
+| Going back to the version before, when a new one does not start | ⏳ Works in a virtual machine, not tried on a real stick yet |
+| Putting it on a USB stick | ⏳ Worked on one real stick. The new layout is not tried on a real one yet |
 | Starting a real PC from a USB stick | ✅ Started on one real laptop. Other PCs are not tried yet |
 
 ## Put it on a USB stick
@@ -170,18 +172,36 @@ kit fetch             # about this system
 3. Choose the stick, look at what is on it, and type `ERASE`. Windows asks for permission, then it writes and checks every byte.
 4. When Windows offers to format a drive, choose **Cancel**.
 
+- The first start sets up the rest of the stick, right after the desktop opens. Then your documents show up as a drive called `SELMORA`.
 - It only takes drives in a USB port. The disk Windows is on is refused, and so is a drive with your PC backup on it.
-- The stick starts empty: your files and logins from the virtual machine are not copied to it. The first start makes your space as big as the stick.
+- The stick starts empty: your files and logins from the virtual machine are not copied to it.
 - Writing it again erases the files and logins you saved in it.
 - Nothing on it is locked. Anyone who finds the stick can read your files and use the Claude, Brave and Spotify logins on it.
 
+### Your documents on any PC
+
+Plug the stick into a PC that is already running, and open the drive called **SELMORA**. Your Documents, Pictures, Music, Videos and Downloads are in it. Change them there or add your own: they are in Selmora the next time you start it. What you put next to those folders is in **SELMORA** in your files.
+
+- Shut Selmora down before you unplug the stick, and use "eject" or "safely remove" on other PCs.
+- Everything else, such as settings, logins and `Projects`, stays in a private space that Windows cannot open.
+- Some things do not exist on such a drive: links, and names with `? : * " < > |` in them. When Selmora finds those while moving your files, it keeps them in **Only in Selmora**.
+
+| Stick | Private space | Room for a second version | SELMORA |
+| --- | --- | --- | --- |
+| 8 GB | 2 GB | no | about 4 GB |
+| 16 GB | 3 GB | yes | about 8 GB |
+| 32 GB | 7 GB | yes | about 20 GB |
+| 64 GB | 15 GB | yes | about 44 GB |
+| 128 GB | 17 GB | yes | about 106 GB |
 ### Update a stick
 
 After changing the code, shut Selmora down, plug the stick into Windows, and run `.\OS\write-stick.ps1 -Rebuild`. Choose the stick and type `UPDATE`. It replaces only the system. Your files, settings and logins stay.
 
-If it stops halfway, the stick does not start until you run the update again. Your files are still there.
+The new version is written next to the one you have. If the update stops halfway, or the new version does not reach the desktop twice, the one you had starts again. You can also choose it yourself: tap <kbd>F4</kbd> while it starts.
 
-If the new system is too big for the room on an older stick, the update first copies your files to this PC, checks the copy, gives the stick a new layout and puts them back. This needs Docker Desktop. If the writing stops halfway, run it again and type `PUT BACK`. Afterwards, start Selmora once, then delete the `.keep` file in `OS\out\stick`: it holds your logins.
+A stick with no room for two versions is updated in place. If that stops halfway, it does not start until you run the update again. Your files are still there.
+
+**A stick from before January 2027** gets the new layout at its first update. Your files are copied to this PC, the copy is checked, and then they are put back. This needs Docker Desktop. If the writing stops halfway, run it again and type `PUT BACK`. Afterwards, start Selmora once, then delete the `.keep` file in `OS\out\stick`: it holds your logins.
 
 ## Back up your PC
 
@@ -260,11 +280,11 @@ flowchart TD
     C --> D["Selmora desktop"]
     D --> H["Brave, Spotify, Claude app<br/>windows above it"]
     D <--> E["Helper<br/>terminal, files, power"]
-    E --> F[("Your space<br/>files and settings")]
-    E --> G[("Your logins<br/>no password")]
+    E --> F[("SELMORA<br/>your documents, on any PC")]
+    E --> G[("Private space<br/>settings and logins, no password")]
 ```
 
-- **The system is read-only.** Your files and settings have their own part of the disk.
+- **The system is read-only.** Your settings and logins have their own part of the disk, and your documents have one that every PC can open.
 - **Brave runs from memory.** It saves many small things, and a slow stick makes the whole desktop wait for each one. Changes go to the stick every 10 minutes, when Brave closes, and at shut down.
 - **The Claude, Brave and Spotify logins need no password.** They stay on the stick, so keep it safe.
 - **The desktop is plain HTML, CSS and JavaScript,** with no framework and no build step.
