@@ -210,13 +210,13 @@ async def stats(req):
     tot, idle = sum(c), c[3] + c[4]
     dt, di = tot - last[0], idle - last[1]; last[:] = tot, idle
     m = {k: int(v.split()[0]) for k, v in (x.split(':') for x in read('/proc/meminfo').split('\n'))}
-    v = os.statvfs(HOME)
+    free_, size = system.room()
     tmp = max((int(read(p, 0)) for p in Path('/sys/class/hwmon').glob('*/temp*_input')), default=0) / 1000
     bat = battery()
     return web.json_response({
         'up': float(read('/proc/uptime').split()[0]), 'lamp': lit(), 'claude': claudes(), 'safe': (RUN / 'safe').is_dir() or os.path.exists('/run/usbkit/soft'),
         'cpu': 100 * (1 - di / dt) if dt else 0, 'mem': 100 * (1 - m['MemAvailable'] / m['MemTotal']), 'tmp': tmp,
-        'free': v.f_bavail * v.f_frsize, 'size': v.f_blocks * v.f_frsize,
+        'free': free_, 'size': size,
         'bat': bat[0] if bat else None, 'plug': bat[1] if bat else True})
 
 

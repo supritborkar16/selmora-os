@@ -279,12 +279,18 @@ async def devices():
     return outs, ins
 
 
+def room():
+    """Free and total room for your files: the private space, and SELMORA when it is there."""
+    all = {os.stat(p).st_dev: os.statvfs(p) for p in (HOME, HOME / 'Documents') if os.path.isdir(p)}.values()
+    return sum(v.f_bavail * v.f_frsize for v in all), sum(v.f_blocks * v.f_frsize for v in all)
+
+
 def about():
     dmi = lambda n: text('/sys/class/dmi/id/' + n).strip()
     cpu = next((x.split(':', 1)[1].strip() for x in text('/proc/cpuinfo').split('\n') if x.startswith('model name')), '')
     mem = int(next((x.split()[1] for x in text('/proc/meminfo').split('\n') if x.startswith('MemTotal')), 0)) * 1024
-    s = os.statvfs(HOME)
-    return {'pc': dmi('product_name'), 'cpu': cpu, 'mem': mem, 'linux': platform.release(), 'free': s.f_bavail * s.f_frsize, 'size': s.f_blocks * s.f_frsize}
+    free, size = room()
+    return {'pc': dmi('product_name'), 'cpu': cpu, 'mem': mem, 'linux': platform.release(), 'free': free, 'size': size}
 
 
 def address():
